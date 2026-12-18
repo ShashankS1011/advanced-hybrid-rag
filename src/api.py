@@ -10,9 +10,9 @@ import uuid
 from collections import defaultdict
 from typing import Any, Literal, Optional
 
-from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from src.config import settings
@@ -366,8 +366,36 @@ def healthcheck():
     }
 
 
+def _format_prometheus_metrics(snapshot: dict[str, Any]) -> str:
+    """Render API telemetry snapshot in Prometheus text exposition format (0.0.4)."""
+    lines = [
+        "# HELP rag_api_requests_total Total HTTP requests handled by the RAG API.",
+        "# TYPE rag_api_requests_total counter",
+        f"rag_api_requests_total {snapshot['total_requests']}",
+        "# HELP rag_api_queries_total Total RAG queries executed.",
+        "# TYPE rag_api_queries_total counter",
+        f"rag_api_queries_total {snapshot['total_queries']}",
+        "# HELP rag_api_cache_hits_total Total RAG query cache hits.",
+        "# TYPE rag_api_cache_hits_total counter",
+        f"rag_api_cache_hits_total {snapshot['cache_hits']}",
+        "# HELP rag_api_cache_hit_rate Fraction of queries served from cache.",
+        "# TYPE rag_api_cache_hit_rate gauge",
+        f"rag_api_cache_hit_rate {snapshot['cache_hit_rate']}",
+        "# HELP rag_api_uploads_total Total document uploads processed.",
+        "# TYPE rag_api_uploads_total counter",
+        f"rag_api_uploads_total {snapshot['total_uploads']}",
+        "# HELP rag_api_avg_query_latency_ms Average query latency in milliseconds.",
+        "# TYPE rag_api_avg_query_latency_ms gauge",
+        f"rag_api_avg_query_latency_ms {snapshot['avg_query_latency_ms']}",
+        "# HELP rag_api_loaded_documents Number of currently loaded document pipelines.",
+        "# TYPE rag_api_loaded_documents gauge",
+        f"rag_api_loaded_documents {snapshot['loaded_documents']}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
 @app.get("/metrics", dependencies=[Depends(verify_api_auth)])
-def get_metrics():
+def get_metrics(request: Request, format: Optional[str] = Query(default=None)):
     with _PIPELINE_LOCK:
         loaded_count = len(_PIPELINE_REGISTRY)
     with _METRICS_LOCK:
@@ -383,6 +411,16 @@ def get_metrics():
             "loaded_documents": loaded_count,
             "cache_stats": RAGPipeline._shared_cache.stats(),
         }
+    fmt = (format or "").strip().lower()
+    accept = request.headers.get("accept", "").lower()
+    wants_prometheus = fmt == "prometheus" or (
+        fmt != "json" and ("text/plain" in accept or "application/openmetrics-text" in accept)
+    )
+    if wants_prometheus:
+        return PlainTextResponse(
+            content=_format_prometheus_metrics(snapshot),
+            media_type="text/plain; version=0.0.4; charset=utf-8",
+        )
     return snapshot
 
 
