@@ -390,3 +390,48 @@ def test_get_document_create_workspace_and_clear_cache(monkeypatch):
     assert clr.status_code == 200
     assert clr.json()["cleared"] is True
     assert clr.json()["entries_cleared"] >= 1
+
+
+def test_metrics_default_json_and_prometheus_format():
+    json_resp = client.get("/metrics")
+    assert json_resp.status_code == 200
+    assert "application/json" in json_resp.headers["content-type"]
+    payload = json_resp.json()
+    for key in (
+        "total_requests",
+        "total_queries",
+        "cache_hits",
+        "cache_hit_rate",
+        "total_uploads",
+        "avg_query_latency_ms",
+        "loaded_documents",
+        "cache_stats",
+    ):
+        assert key in payload
+
+    prom_resp = client.get("/metrics?format=prometheus")
+    assert prom_resp.status_code == 200
+    assert "text/plain" in prom_resp.headers["content-type"]
+    assert "version=0.0.4" in prom_resp.headers["content-type"]
+    body = prom_resp.text
+    for expected in (
+        "# HELP rag_api_requests_total",
+        "# TYPE rag_api_requests_total counter",
+        "# TYPE rag_api_queries_total counter",
+        "# TYPE rag_api_cache_hits_total counter",
+        "# TYPE rag_api_cache_hit_rate gauge",
+        "# TYPE rag_api_uploads_total counter",
+        "# TYPE rag_api_avg_query_latency_ms gauge",
+        "# TYPE rag_api_loaded_documents gauge",
+    ):
+        assert expected in body
+
+    accept_resp = client.get("/metrics", headers={"Accept": "text/plain; version=0.0.4"})
+    assert accept_resp.status_code == 200
+    assert "text/plain" in accept_resp.headers["content-type"]
+    assert "rag_api_requests_total " in accept_resp.text
+
+    override_resp = client.get("/metrics?format=json", headers={"Accept": "text/plain; version=0.0.4"})
+    assert override_resp.status_code == 200
+    assert "application/json" in override_resp.headers["content-type"]
+    assert "total_requests" in override_resp.json()
