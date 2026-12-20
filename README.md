@@ -166,6 +166,16 @@ Compare retrieval strategies on any custom PDF:
 python -m src.evaluate --compare --pdf path/to/your_document.pdf --top-k 4 --output evaluation_report.json
 ```
 
+### Plot a saved comparison
+
+After running either command above, render the saved report with Python's standard library. This step works offline and does not rerun retrieval.
+
+```bash
+python scripts/plot_benchmarks.py --input evaluation_report.json --output comparison.svg
+```
+
+Both charts show Evidence Recall@K and MRR@K. The public benchmark reports Rank-1 Hit, while `--compare` reports Page Hit@K. The chart reads K from the report. Average latency has its own scale in milliseconds, from zero to the slowest strategy in that report. Lower is better.
+
 ### Automated Tests, Lint & End-to-End Pipeline Check
 
 Run the automated test suite:
@@ -193,6 +203,7 @@ python -m src.evaluate --pdf data/financial_report.pdf --output evaluation_repor
 ├── .github/                  # Workflows (CI, CodeQL, Lint, Docker, Security Audit), Dependabot, Templates
 ├── .streamlit/               # Theme and server configuration
 ├── data/                     # Sample financial report and document storage
+├── scripts/plot_benchmarks.py # Render a saved retrieval comparison as SVG
 ├── src/
 │   ├── api.py                # FastAPI REST and SSE streaming server
 │   ├── config.py             # Environment settings and runtime validation
