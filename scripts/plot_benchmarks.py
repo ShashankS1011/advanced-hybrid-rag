@@ -7,10 +7,31 @@ from pathlib import Path
 from textwrap import wrap
 from xml.etree import ElementTree as ET
 
-INK = "#1c2732"
-MUTED = "#53616a"
-TRACK = "#e8e7df"
 ROW_HEIGHT = 90
+
+# Each theme only changes colours: the layout, bar geometry and labels are the same.
+THEMES = {
+    "light": {
+        "surface": "#faf9f5",
+        "ink": "#1c2732",
+        "muted": "#53616a",
+        "track": "#e8e7df",
+        "rule": "#d4d6ce",
+        "recall": "#235d82",
+        "hit": {"public": "#984211", "pdf": "#704d83"},
+        "mrr": "#287367",
+    },
+    "dark": {
+        "surface": "#0B1120",
+        "ink": "#e6edf3",
+        "muted": "#9aa7b4",
+        "track": "#243247",
+        "rule": "#2c3a50",
+        "recall": "#63a9d6",
+        "hit": {"public": "#e0904c", "pdf": "#b48fd6"},
+        "mrr": "#4fc0a8",
+    },
+}
 
 
 def read_metrics(report):
@@ -40,13 +61,16 @@ def read_metrics(report):
     return rows, k, hit
 
 
-def render(report: dict) -> str:
+def render(report: dict, *, theme: str = "light", title: str | None = None) -> str:
     rows, k, hit = read_metrics(report)
+    if theme not in THEMES:
+        raise ValueError(f"unknown theme: {theme}")
+    colors = THEMES[theme]
     public = hit == "rank1_hit_rate"
     scores = [
-        ("evidence_recall", f"Evidence Recall@{k}", "#235d82"),
-        (hit, f"Rank-1 Hit@{k}" if public else f"Page Hit@{k}", "#984211" if public else "#704d83"),
-        ("mrr", f"MRR@{k}", "#287367"),
+        ("evidence_recall", f"Evidence Recall@{k}", colors["recall"]),
+        (hit, f"Rank-1 Hit@{k}" if public else f"Page Hit@{k}", colors["hit"]["public" if public else "pdf"]),
+        ("mrr", f"MRR@{k}", colors["mrr"]),
     ]
     peak = max(row["avg_latency_ms"] for row in rows)
     height = 134 + ROW_HEIGHT * len(rows)
@@ -57,45 +81,45 @@ def render(report: dict) -> str:
             "viewBox": f"0 0 880 {height}",
             "role": "img",
             "aria-labelledby": "title desc",
-            "fill": INK,
+            "fill": colors["ink"],
         },
     )
-    title = "Public retrieval benchmark" if public else "PDF retrieval comparison"
-    ET.SubElement(svg, "title", id="title").text = title
+    heading = title if title is not None else ("Public retrieval benchmark" if public else "PDF retrieval comparison")
+    ET.SubElement(svg, "title", id="title").text = heading
     description = [f"Retrieval at top {k}. Latency bars scale to the slowest strategy."]
 
-    def label(parent, x, y, text, *, size=13, bold=False, end=False, color=INK, mono=False):
+    def label(parent, x, y, text, *, size=13, bold=False, end=False, color=None, mono=False):
         attrs = {
             "font-size": str(size),
             "font-family": "monospace" if mono else "system-ui, sans-serif",
             "font-weight": "600" if bold else "400",
             "text-anchor": "end" if end else "start",
         }
-        ET.SubElement(parent, "text", x=str(x), y=str(y), fill=color, attrib=attrs).text = text
+        ET.SubElement(parent, "text", x=str(x), y=str(y), fill=color or colors["ink"], attrib=attrs).text = text
 
     def bar(parent, x, y, width, fraction, color):
-        ET.SubElement(parent, "rect", x=str(x), y=str(y), width=str(width), height="9", fill=TRACK)
+        ET.SubElement(parent, "rect", x=str(x), y=str(y), width=str(width), height="9", fill=colors["track"])
         ET.SubElement(parent, "rect", x=str(x), y=str(y), width=f"{width * fraction:.3f}", height="9", fill=color)
 
-    ET.SubElement(svg, "rect", width="880", height=str(height), fill="#faf9f5")
-    label(svg, 24, 37, title, size=22, bold=True)
-    label(svg, 856, 37, f"Top K = {k}", end=True, color=MUTED)
+    ET.SubElement(svg, "rect", width="880", height=str(height), fill=colors["surface"])
+    label(svg, 24, 37, heading, size=22, bold=True)
+    label(svg, 856, 37, f"Top K = {k}", end=True, color=colors["muted"])
     label(svg, 24, 79, "Strategy", bold=True)
     label(svg, 218, 79, "Retrieval scores", bold=True)
-    label(svg, 218, 101, "Higher is better", color=MUTED)
-    label(svg, 360, 101, "0", color=MUTED)
-    label(svg, 544, 101, "1", color=MUTED, end=True)
+    label(svg, 218, 101, "Higher is better", color=colors["muted"])
+    label(svg, 360, 101, "0", color=colors["muted"])
+    label(svg, 544, 101, "1", color=colors["muted"], end=True)
     label(svg, 652, 79, "Latency (ms)", bold=True)
-    label(svg, 856, 79, "Lower is better", size=12, color=MUTED, end=True)
-    label(svg, 652, 101, "0", color=MUTED)
+    label(svg, 856, 79, "Lower is better", size=12, color=colors["muted"], end=True)
+    label(svg, 652, 101, "0", color=colors["muted"])
     if peak:
-        label(svg, 772, 101, f"{peak:.2f}", color=MUTED, end=True)
+        label(svg, 772, 101, f"{peak:.2f}", color=colors["muted"], end=True)
     for i, row in enumerate(rows):
         y = 118 + i * ROW_HEIGHT
         group = ET.SubElement(svg, "g")
         name = row["strategy"]
         ET.SubElement(group, "title").text = name
-        ET.SubElement(group, "rect", x="24", y=str(y), width="832", height="1", fill="#d4d6ce")
+        ET.SubElement(group, "rect", x="24", y=str(y), width="832", height="1", fill=colors["rule"])
         lines = wrap(name, 21 if name.isascii() else 11, max_lines=3, placeholder="…")
         for j, line in enumerate(lines):
             label(group, 24, y + 50 + 18 * j - 9 * (len(lines) - 1), line, bold=True, mono=True)
@@ -111,7 +135,7 @@ def render(report: dict) -> str:
             description.append(f"{metric} {display}.")
 
         latency = row["avg_latency_ms"]
-        bar(group, 652, y + 41, 120, latency / peak if peak else 0, MUTED)
+        bar(group, 652, y + 41, 120, latency / peak if peak else 0, colors["muted"])
         label(group, 856, y + 50, f"{latency:.2f}", mono=True, end=True)
         description.append(f"Average latency {latency:.2f} ms.")
     ET.SubElement(svg, "desc", id="desc").text = " ".join(description)
@@ -130,12 +154,14 @@ def main():
     parser.add_argument(
         "--output", type=Path, default=Path("comparison.svg"), help="SVG destination (default: comparison.svg)"
     )
+    parser.add_argument("--theme", choices=sorted(THEMES), default="light", help="Colour theme (default: light)")
+    parser.add_argument("--title", default=None, help="Override the chart title")
     args = parser.parse_args()
     try:
         if args.output.exists() and args.input.samefile(args.output):
             parser.error("choose a different output path from the input report")
         report = json.loads(args.input.read_text(encoding="utf-8"))
-        args.output.write_text(render(report), encoding="utf-8")
+        args.output.write_text(render(report, theme=args.theme, title=args.title), encoding="utf-8")
     except (OSError, ValueError, OverflowError) as exc:
         parser.error(str(exc))
 
