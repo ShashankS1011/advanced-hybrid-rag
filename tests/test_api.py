@@ -18,6 +18,22 @@ def test_health_endpoint():
     assert "embedding_model" in data
 
 
+def test_security_headers_on_health():
+    response = client.get("/health")
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert "cache-control" not in response.headers
+
+
+def test_no_store_on_sensitive_endpoints():
+    endpoints = [("GET", "/documents"), ("POST", "/query"), ("POST", "/stream"), ("POST", "/compare")]
+    for method, path in endpoints:
+        response = client.request(method, path, json={})
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert response.headers["x-frame-options"] == "DENY"
+        assert response.headers["cache-control"] == "no-store"
+
+
 def test_list_documents_empty():
     _PIPELINE_REGISTRY.clear()
     response = client.get("/documents")
