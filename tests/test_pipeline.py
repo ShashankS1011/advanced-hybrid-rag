@@ -8,7 +8,7 @@ from src.evaluate import (
     compute_token_overlap,
     evaluate_rag_pipeline,
 )
-from src.pipeline import QueryCache, RAGPipeline
+from src.pipeline import QueryCache, RAGPipeline, verify_answer_citations
 
 
 @pytest.fixture
@@ -151,3 +151,21 @@ def test_evaluate_rag_pipeline_runner(mock_pipeline):
         assert report.citation_accuracy == 1.0
         assert report.context_coverage == 1.0
         assert report.lexical_similarity > 0.5
+
+
+def test_verify_answer_citations_with_empty_sources():
+    result = verify_answer_citations("", [])
+
+    assert result == {
+        "status": "uncited",
+        "grounded": False,
+        "cited_pages": [],
+        "valid_pages": [],
+        "unverified_pages": [],
+    }
+
+    cited = verify_answer_citations("Revenue was $12.5M [Page 1].", [])
+    assert cited["status"] == "unverified"
+    assert cited["grounded"] is False
+    assert cited["valid_pages"] == []
+    assert cited["unverified_pages"] == [1]
