@@ -45,6 +45,11 @@ _INDIRECT_INJECTION_PATTERNS = [
 ]
 
 
+_WINDOWS_RESERVED_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+)
+
+
 def sanitize_upload_filename(raw_filename: str, allowed_extensions: set[str] | None = None) -> str:
     """Sanitizes user-supplied upload filenames and enforces supported extensions and non-empty stems."""
     allowed = allowed_extensions or SUPPORTED_UPLOAD_EXTENSIONS
@@ -60,6 +65,8 @@ def sanitize_upload_filename(raw_filename: str, allowed_extensions: set[str] | N
     clean_stem = stem.strip(" .")
     if not clean_stem:
         raise ValueError("Invalid filename: file stem cannot be empty.")
+    if clean_stem.split(".", 1)[0].upper() in _WINDOWS_RESERVED_NAMES:
+        raise ValueError(f"Invalid filename: '{clean_stem}' is a reserved name.")
     return f"{clean_stem}{ext_lower}"
 
 
