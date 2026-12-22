@@ -586,3 +586,53 @@ def test_upload_accepts_jsonl_via_threadpool(tmp_path, monkeypatch):
     )
     assert resp.status_code == 200
     assert resp.json()["doc_id"] == "jsonl_doc_1"
+
+
+def test_health_liveness_returns_200():
+    response = client.get("/health/liveness")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+def test_health_readiness_returns_200_when_ready(tmp_path, monkeypatch):
+    from src.config import settings
+
+    monkeypatch.setattr(settings, "CHROMA_DB_DIR", str(tmp_path))
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "groq")
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "test-key")
+
+    response = client.get("/health/readiness")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "ready"
+    assert data["checks"]["chromadb"]["status"] == "ok"
+    assert data["checks"]["llm"]["status"] == "ok"
+
+
+def test_health_readiness_returns_503_when_chromadb_unconfigured(monkeypatch):
+    from src.config import settings
+
+    monkeypatch.setattr(settings, "CHROMA_DB_DIR", "")
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "ollama")
+
+    response = client.get("/health/readiness")
+    assert response.status_code == 503
+    data = response.json()
+    assert data["status"] == "not_ready"
+    assert data["checks"]["chromadb"]["status"] == "error"
+    assert data["checks"]["llm"]["status"] == "ok"
+
+
+def test_health_readiness_returns_503_when_llm_unconfigured(tmp_path, monkeypatch):
+    from src.config import settings
+
+    monkeypatch.setattr(settings, "CHROMA_DB_DIR", str(tmp_path))
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "groq")
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "")
+
+    response = client.get("/health/readiness")
+    assert response.status_code == 503
+    data = response.json()
+    assert data["status"] == "not_ready"
+    assert data["checks"]["chromadb"]["status"] == "ok"
+    assert data["checks"]["llm"]["status"] == "error"

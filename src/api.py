@@ -13,7 +13,7 @@ from typing import Any, Literal, Optional
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse, StreamingResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from src.config import settings
@@ -396,6 +396,45 @@ def healthcheck():
         "query_cache": settings.ENABLE_QUERY_CACHE,
         "auth_enabled": bool(settings.API_AUTH_TOKEN),
     }
+
+
+def _check_chroma_ready() -> tuple[bool, str]:
+    """Verifies ChromaDB storage path is configured and accessible without mutating disk state."""
+    chroma_dir = (settings.CHROMA_DB_DIR or "").strip()
+    if not chroma_dir:
+        return False, "CHROMA_DB_DIR is not configured"
+    if os.path.isdir(chroma_dir):
+        if os.access(chroma_dir, os.R_OK | os.W_OK):
+            return True, "ok"
+        return False, "ChromaDB directory is not readable/writable"
+    parent_dir = os.path.dirname(os.path.abspath(chroma_dir)) or "."
+    if os.path.isdir(parent_dir) and os.access(parent_dir, os.W_OK):
+        return True, "ok"
+    return False, "ChromaDB parent directory is not writable"
+
+
+@app.get("/health/liveness")
+def liveness_check():
+    """Lightweight liveness probe confirming the API process is responsive."""
+    return {"status": "ok"}
+
+
+@app.get("/health/readiness")
+def readiness_check():
+    """Readiness probe verifying ChromaDB storage accessibility and LLM provider configuration."""
+    chroma_ok, chroma_detail = _check_chroma_ready()
+    llm_ok = settings.is_provider_configured()
+    llm_detail = "ok" if llm_ok else f"LLM provider '{settings.LLM_PROVIDER}' is not configured"
+
+    is_ready = chroma_ok and llm_ok
+    payload = {
+        "status": "ready" if is_ready else "not_ready",
+        "checks": {
+            "chromadb": {"status": "ok" if chroma_ok else "error", "detail": chroma_detail},
+            "llm": {"status": "ok" if llm_ok else "error", "detail": llm_detail},
+        },
+    }
+    return JSONResponse(status_code=200 if is_ready else 503, content=payload)
 
 
 def _format_prometheus_metrics(snapshot: dict[str, Any]) -> str:
