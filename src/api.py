@@ -197,6 +197,12 @@ async def request_timing_middleware(request: Request, call_next):
     elapsed_ms = (time.perf_counter() - start) * 1000
     response.headers["X-Request-ID"] = request_id
     response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.2f}"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    if request.url.path in {"/query", "/stream", "/compare"} or request.url.path.startswith(
+        "/documents"
+    ):
+        response.headers["Cache-Control"] = "no-store"
     return response
 
 
