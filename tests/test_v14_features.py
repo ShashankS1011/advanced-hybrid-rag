@@ -376,3 +376,74 @@ def test_hybrid_rag_http_client_sync_and_async():
             assert "".join(chunks) == "Hello world"
 
     asyncio.run(_run_async())
+
+
+
+def test_cli_query_filter_file_and_json_output(capsys, tmp_path, monkeypatch):
+    import json
+
+    filter_file = tmp_path / "filters.json"
+    filter_file.write_text(json.dumps({"source": "handbook.pdf"}), encoding="utf-8")
+    calls = {}
+
+    class FakePipeline:
+        def retrieve(self, query, **kwargs):
+            calls["query"] = query
+            calls.update(kwargs)
+            return [
+                Document(
+                    page_content="Policy text",
+                    metadata={"source": "handbook.pdf", "page": 2},
+                )
+            ]
+
+    monkeypatch.setattr(cli, "_get_pipeline", lambda: FakePipeline())
+
+    exit_code = cli.main(
+        ["query", "policy", "--filter-file", str(filter_file), "--json", "--top-k", "3"]
+    )
+
+    assert exit_code == 0
+    assert calls == {
+        "query": "policy",
+        "top_k": 3,
+        "filters": {"source": "handbook.pdf"},
+    }
+    payload = json.loads(capsys.readouterr().out)
+    assert payload == [
+        {
+            "content": "Policy text",
+            "metadata": {"source": "handbook.pdf", "page": 2},
+        }
+    ]
+
+
+def test_cli_query_empty_results_text_and_json(capsys, monkeypatch):
+    import json
+
+    class FakePipeline:
+        def retrieve(self, query, **kwargs):
+            return []
+
+    monkeypatch.setattr(cli, "_get_pipeline", lambda: FakePipeline())
+
+    assert cli.main(["query", "nothing"]) == 0
+    assert "No results." in capsys.readouterr().out
+
+    assert cli.main(["query", "nothing", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == []
+
+
+def test_cli_query_rejects_missing_and_non_object_filter_file(capsys, tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setattr(cli, "_get_pipeline", lambda: MagicMock())
+
+    missing = tmp_path / "missing.json"
+    assert cli.main(["query", "policy", "--filter-file", str(missing)]) == 2
+    assert "error:" in capsys.readouterr().err
+
+    filter_file = tmp_path / "filters.json"
+    filter_file.write_text(json.dumps(["handbook.pdf"]), encoding="utf-8")
+    assert cli.main(["query", "policy", "--filter-file", str(filter_file)]) == 2
+    assert "must contain a JSON object" in capsys.readouterr().err
