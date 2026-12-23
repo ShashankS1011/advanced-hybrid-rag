@@ -74,7 +74,7 @@ jobs:
 
       - name: Attest GHCR container provenance
         if: github.event_name != 'pull_request' && github.repository_owner == 'ShashankS1011'
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-name: ghcr.io/shashanks1011/advanced-hybrid-rag
           subject-digest: ${{ steps.docker-build.outputs.digest }}
