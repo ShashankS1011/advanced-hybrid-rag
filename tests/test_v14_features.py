@@ -481,7 +481,7 @@ def test_cli_query_filter_file_text_sources(monkeypatch, capsys):
 def test_cli_query_parser_filter_file_defaults():
     from hybrid_rag import cli
 
-    parser = cli._build_parser()
+    parser = cli.build_parser()
     args = parser.parse_args(["query", "a.pdf", "-q", "What?"])
     assert not args.filter_files
     assert args.json is False
