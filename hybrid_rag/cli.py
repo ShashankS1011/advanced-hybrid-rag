@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import subprocess
 import sys
@@ -86,7 +87,26 @@ def _cmd_ui(args: argparse.Namespace) -> int:
     return subprocess.call(cmd)
 
 
+def _positive_timeout(value: str) -> float:
+    timeout = float(value)
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise argparse.ArgumentTypeError("timeout must be a positive finite number of seconds")
+    return timeout
+
+
 def _cmd_query(args: argparse.Namespace) -> int:
+    from src.config import settings
+
+    previous_timeout = settings.LLM_TIMEOUT_SECONDS
+    if args.timeout is not None:
+        settings.LLM_TIMEOUT_SECONDS = args.timeout
+    try:
+        return _run_query(args)
+    finally:
+        settings.LLM_TIMEOUT_SECONDS = previous_timeout
+
+
+def _run_query(args: argparse.Namespace) -> int:
     from src.config import settings
     from src.pipeline import RAGPipeline, verify_answer_citations
 
@@ -355,6 +375,9 @@ def build_parser() -> argparse.ArgumentParser:
     query_p.add_argument("-q", "--question", required=True, help="Question to answer")
     query_p.add_argument("--provider", choices=["groq", "ollama", "openai_compatible"], default=None)
     query_p.add_argument("--model", default=None, help="Optional model name override")
+    query_p.add_argument(
+        "--timeout", type=_positive_timeout, metavar="SECONDS", help="Override LLM_TIMEOUT_SECONDS for this query"
+    )
     query_p.add_argument(
         "--filter-file",
         dest="filter_files",
