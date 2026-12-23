@@ -1,5 +1,6 @@
 from unittest.mock import MagicMock
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
@@ -13,6 +14,69 @@ from src.llm_providers import OpenAICompatibleChatModel, _parse_sse_delta
 from src.pipeline import RAGPipeline
 
 client = TestClient(app)
+
+
+@pytest.mark.parametrize("status", [429, 500, 502, 503, 504, 400, 401, 404])
+def test_llm_retryable_http_status(status):
+    request = httpx.Request("POST", "https://example.test/chat/completions")
+    response = httpx.Response(status, request=request)
+    error = httpx.HTTPStatusError("error", request=request, response=response)
+    assert OpenAICompatibleChatModel._is_retryable(error) is (status in {429, 500, 502, 503, 504})
+
+
+def test_llm_retryable_transport_and_other_errors():
+    assert OpenAICompatibleChatModel._is_retryable(httpx.ConnectError("offline"))
+    assert not OpenAICompatibleChatModel._is_retryable(ValueError("invalid"))
+
+
+def test_llm_generation_recovers_after_transient_failures(monkeypatch):
+    request = httpx.Request("POST", "https://example.test/chat/completions")
+    response = httpx.Response(503, request=request)
+    error = httpx.HTTPStatusError("unavailable", request=request, response=response)
+    client_mock = MagicMock()
+    client_mock.post.side_effect = [
+        error,
+        httpx.ConnectError("offline"),
+        httpx.Response(
+            200,
+            request=request,
+            json={"choices": [{"message": {"content": "recovered"}}]},
+        ),
+    ]
+    sleep_mock = MagicMock()
+    monkeypatch.setattr("src.llm_providers._get_pooled_sync_client", lambda _: client_mock)
+    monkeypatch.setattr("src.llm_providers.sleep", sleep_mock)
+    model = OpenAICompatibleChatModel(
+        model_name="test",
+        base_url="https://example.test",
+        max_retries=2,
+    )
+
+    result = model._generate([HumanMessage(content="hello")])
+
+    assert result.generations[0].message.content == "recovered"
+    assert client_mock.post.call_count == 3
+    assert [call.args[0] for call in sleep_mock.call_args_list] == [0.4, 0.8]
+
+
+def test_llm_generation_does_not_retry_unauthorized(monkeypatch):
+    request = httpx.Request("POST", "https://example.test/chat/completions")
+    client_mock = MagicMock()
+    client_mock.post.return_value = httpx.Response(401, request=request)
+    sleep_mock = MagicMock()
+    monkeypatch.setattr("src.llm_providers._get_pooled_sync_client", lambda _: client_mock)
+    monkeypatch.setattr("src.llm_providers.sleep", sleep_mock)
+    model = OpenAICompatibleChatModel(
+        model_name="test",
+        base_url="https://example.test",
+        max_retries=2,
+    )
+
+    with pytest.raises(httpx.HTTPStatusError) as exc:
+        model._generate([HumanMessage(content="hello")])
+    assert exc.value.response.status_code == 401
+    assert client_mock.post.call_count == 1
+    sleep_mock.assert_not_called()
 
 
 def test_public_hybrid_rag_namespace_and_cli_version(capsys, tmp_path, monkeypatch):
