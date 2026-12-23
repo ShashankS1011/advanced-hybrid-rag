@@ -441,7 +441,7 @@ def test_cli_query_filter_file_json(monkeypatch, capsys):
             "source_file": "a.pdf",
             "page_number": 2,
             "relevance_score": 0.91,
-            "content_preview": "Policy text",
+            "content": "Policy text",
         }
     ]
     assert payload["citation_verification"]["verified"] is True
