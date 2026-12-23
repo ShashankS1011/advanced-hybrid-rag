@@ -461,8 +461,19 @@ def _score_retrieved_docs(
     return evidence_hit, page_hit, rr
 
 
-def run_public_benchmark(top_k: int = 4, cache_dir: str | Path = ".cache/benchmarks") -> dict[str, Any]:
-    """Runs a 20-query multi-corpus comparison across public documents (arXiv:2005.11401 & IETF RFC 9110)."""
+def validate_public_corpus_key(corpus: str | None) -> str | None:
+    """Returns ``corpus`` if valid, otherwise raises listing every valid key."""
+    if corpus is None or corpus in PUBLIC_BENCHMARK_CORPORA:
+        return corpus
+    valid = ", ".join(sorted(PUBLIC_BENCHMARK_CORPORA))
+    raise ValueError(f"Unknown corpus {corpus!r}. Valid corpora: {valid}")
+
+
+def run_public_benchmark(
+    top_k: int = 4, cache_dir: str | Path = ".cache/benchmarks", corpus: str | None = None
+) -> dict[str, Any]:
+    """Runs the public comparison, optionally restricted to one corpus key."""
+    corpus = validate_public_corpus_key(corpus)
     import tempfile
 
     from langchain_classic.retrievers import EnsembleRetriever
@@ -471,7 +482,7 @@ def run_public_benchmark(top_k: int = 4, cache_dir: str | Path = ".cache/benchma
     from src.ingest import DocumentIngestor
     from src.retriever import HybridRetrieverBuilder, apply_query_retrieval_settings
 
-    paths = ensure_public_corpus(cache_dir=cache_dir)
+    paths = ensure_public_corpus(cache_dir=cache_dir, corpus_keys=[corpus] if corpus else None)
     ingestor = DocumentIngestor()
 
     strategy_totals: dict[str, dict[str, Any]] = {
@@ -491,7 +502,8 @@ def run_public_benchmark(top_k: int = 4, cache_dir: str | Path = ".cache/benchma
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp_chroma_dir:
         settings.CHROMA_DB_DIR = tmp_chroma_dir
         try:
-            for corpus_key, spec in PUBLIC_BENCHMARK_CORPORA.items():
+            selected = {corpus: PUBLIC_BENCHMARK_CORPORA[corpus]} if corpus else PUBLIC_BENCHMARK_CORPORA
+            for corpus_key, spec in selected.items():
                 file_path = paths[corpus_key]
                 docs = ingestor.load_document(file_path)
                 chunks = ingestor.chunk_documents(docs)
@@ -736,6 +748,12 @@ def main():
         help="Evaluation suite: 'single' (--pdf) or 'public' (20 queries across arXiv:2005.11401 & RFC 9110)",
     )
     parser.add_argument("--top-k", type=int, default=4, help="Top-K chunks for retrieval comparison")
+    parser.add_argument(
+        "--corpus",
+        default=None,
+        help="Public corpus key to benchmark on its own (requires --suite public). "
+        f"Valid corpora: {', '.join(sorted(PUBLIC_BENCHMARK_CORPORA))}",
+    )
     parser.add_argument("--output", default="evaluation_report.json", help="Path to save evaluation report")
     parser.add_argument(
         "--questions",
@@ -753,6 +771,12 @@ def main():
         help="Optional path to also write the results as a GitHub Markdown table",
     )
     args = parser.parse_args()
+    try:
+        validate_public_corpus_key(args.corpus)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if args.corpus is not None and args.suite != "public":
+        parser.error(f"--corpus requires --suite public. Valid corpora: {', '.join(sorted(PUBLIC_BENCHMARK_CORPORA))}")
 
     def maybe_write_markdown(payload: dict[str, Any]) -> None:
         if args.markdown is None:
@@ -761,7 +785,7 @@ def main():
 
     if args.suite == "public":
         print(f"Running public multi-corpus benchmark (top_k={args.top_k})...")
-        comp = run_public_benchmark(top_k=args.top_k)
+        comp = run_public_benchmark(top_k=args.top_k, corpus=args.corpus)
         for c in comp["corpora"]:
             print(f"  Corpus: {c['corpus']} ({c['chunks']} chunks, {c['queries']} queries)")
         print(f"\nResults across {comp['total_queries']} queries:")
