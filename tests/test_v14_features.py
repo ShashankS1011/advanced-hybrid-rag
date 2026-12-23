@@ -1,5 +1,6 @@
 from unittest.mock import MagicMock
 
+import pytest
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 
@@ -376,6 +377,31 @@ def test_hybrid_rag_http_client_sync_and_async():
             assert "".join(chunks) == "Hello world"
 
     asyncio.run(_run_async())
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "abc"])
+def test_cli_query_rejects_invalid_timeout(value, capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.build_parser().parse_args(["query", "report.pdf", "-q", "revenue", "--timeout", value])
+    assert exc.value.code == 2
+    assert "--timeout" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("options, expected", [([], 45.0), (["--timeout", "120.5"], 120.5)])
+def test_cli_query_timeout_is_scoped_to_one_query(monkeypatch, options, expected):
+    from src.config import settings
+
+    monkeypatch.setattr(settings, "LLM_TIMEOUT_SECONDS", 45.0)
+
+    def create_pipeline(path):
+        assert settings.LLM_TIMEOUT_SECONDS == expected
+        pipeline = MagicMock()
+        pipeline.generate_answer.return_value = {"answer": "No results", "sources": []}
+        return pipeline
+
+    monkeypatch.setattr("src.pipeline.RAGPipeline", create_pipeline)
+    assert cli.main(["query", "report.pdf", "-q", "revenue", *options]) == 0
+    assert settings.LLM_TIMEOUT_SECONDS == 45.0
 
 
 def test_cli_query_filter_file_and_json_output(capsys, tmp_path, monkeypatch):
