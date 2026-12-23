@@ -2,11 +2,13 @@ from unittest.mock import MagicMock
 
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 import hybrid_rag
 from hybrid_rag import cli
 from src.api import _INGEST_JOBS, _PIPELINE_REGISTRY, app
 from src.evaluate import compute_faithfulness_score, evaluate_rag_pipeline
+from src.llm_providers import OpenAICompatibleChatModel, _parse_sse_delta
 from src.pipeline import RAGPipeline
 
 client = TestClient(app)
@@ -535,3 +537,41 @@ def test_cli_config_reports_unconfigured_secrets_as_false(capsys, tmp_path, monk
     assert payload["api_auth_token_configured"] is False
     assert payload["hf_token_configured"] is False
     assert payload["env_file_present"] is False
+
+
+def test_parse_sse_delta_ignores_non_data_lines():
+    assert _parse_sse_delta("") is None
+    assert _parse_sse_delta(": keep-alive") is None
+    assert _parse_sse_delta("data: ") is None
+
+
+def test_parse_sse_delta_done_marker_returns_empty_string():
+    assert _parse_sse_delta("data: [DONE]") == ""
+
+
+def test_parse_sse_delta_reads_json_delta():
+    assert _parse_sse_delta('data: {"choices": [{"delta": {"content": "Hi"}}]}') == "Hi"
+    assert _parse_sse_delta('data: {"choices": [{"delta": {}}]}') == ""
+
+
+def test_openai_compatible_payload_maps_message_roles():
+    model = OpenAICompatibleChatModel(model_name="test-model", base_url="http://testserver/v1")
+    messages = [SystemMessage(content="Be brief."), HumanMessage(content="Hi"), AIMessage(content="Hello")]
+
+    payload = model._to_payload(messages)
+
+    assert payload["model"] == "test-model"
+    assert payload["stream"] is False
+    assert payload["messages"] == [
+        {"role": "system", "content": "Be brief."},
+        {"role": "user", "content": "Hi"},
+        {"role": "assistant", "content": "Hello"},
+    ]
+
+
+def test_openai_compatible_headers_add_authorization_only_with_api_key():
+    without_key = OpenAICompatibleChatModel(model_name="m", base_url="http://testserver/v1")
+    with_key = OpenAICompatibleChatModel(model_name="m", base_url="http://testserver/v1", api_key="test-key")
+
+    assert "Authorization" not in without_key._headers()
+    assert with_key._headers()["Authorization"] == "Bearer test-key"
