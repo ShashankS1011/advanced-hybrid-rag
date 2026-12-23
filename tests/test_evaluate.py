@@ -334,3 +334,40 @@ def test_validate_benchmark_schema_and_validate_only_cli(tmp_path, monkeypatch, 
     monkeypatch.setattr("sys.argv", ["src.evaluate", "--questions", str(q_file), "--validate-only"])
     eval_main()
     assert "Validated 1 benchmark question(s)" in capsys.readouterr().out
+
+
+def test_unknown_corpus_error_lists_sorted_valid_keys(monkeypatch, capsys):
+    from src.eval_suites import PUBLIC_BENCHMARK_CORPORA
+    from src.evaluate import validate_public_corpus_key
+
+    with pytest.raises(ValueError) as excinfo:
+        validate_public_corpus_key("nope")
+    for key in sorted(PUBLIC_BENCHMARK_CORPORA):
+        assert key in str(excinfo.value)
+
+    monkeypatch.setattr("sys.argv", ["src.evaluate", "--suite", "public", "--corpus", "nope"])
+    with pytest.raises(SystemExit) as exit_info:
+        eval_main()
+    assert exit_info.value.code == 2
+    err = capsys.readouterr().err
+    assert "Unknown corpus 'nope'" in err
+    for key in sorted(PUBLIC_BENCHMARK_CORPORA):
+        assert key in err
+
+
+def test_corpus_flag_selects_single_public_corpus(tmp_path, monkeypatch):
+    out_file = tmp_path / "bench.json"
+    seen = {}
+
+    def fake_benchmark(top_k=4, corpus=None):
+        seen.update(top_k=top_k, corpus=corpus)
+        return {"suite": "public", "top_k": top_k, "total_queries": 10, "corpora": [], "results": []}
+
+    monkeypatch.setattr("src.evaluate.run_public_benchmark", fake_benchmark)
+    monkeypatch.setattr(
+        "sys.argv",
+        ["src.evaluate", "--suite", "public", "--corpus", "rfc9110", "--output", str(out_file)],
+    )
+    eval_main()
+    assert seen == {"top_k": 4, "corpus": "rfc9110"}
+    assert out_file.is_file()
