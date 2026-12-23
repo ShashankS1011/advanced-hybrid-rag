@@ -62,6 +62,7 @@ from src.api_security import (
     enforce_rate_limit,
     is_within_dir,
     public_api_error_message,
+    rate_limit_headers,
     resolve_safe_data_path,
     save_upload_to_data_dir,
     verify_api_auth,
@@ -241,6 +242,13 @@ async def request_timing_middleware(request: Request, call_next):
     response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.2f}"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
+    # Reapply rate limit headers recorded by enforce_rate_limit so they also
+    # survive direct response returns (streaming) and HTTPException paths
+    # (including the 429), where injected response headers are dropped.
+    rate_limit_limit = getattr(request.state, "rate_limit_limit", None)
+    rate_limit_remaining = getattr(request.state, "rate_limit_remaining", None)
+    if rate_limit_limit is not None and rate_limit_remaining is not None:
+        response.headers.update(rate_limit_headers(rate_limit_limit, rate_limit_remaining))
     if request.url.path in {"/query", "/stream", "/compare"} or request.url.path.startswith("/documents"):
         response.headers["Cache-Control"] = "no-store"
     logger.info(

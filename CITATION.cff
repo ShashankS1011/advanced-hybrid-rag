@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use Advanced Production Hybrid RAG Engine in your research or engineering benchmarks, please cite it using this metadata."
 title: "Advanced Production Hybrid RAG Engine"
 type: software
-version: "1.4.3"
+version: "1.4.4"
 license: MIT
 repository-code: "https://github.com/ShashankS1011/advanced-hybrid-rag"
 url: "https://shashanks1011.github.io/advanced-hybrid-rag/"

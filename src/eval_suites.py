@@ -160,12 +160,17 @@ PUBLIC_BENCHMARK_CORPORA = {
 }
 
 
-def ensure_public_corpus(cache_dir: str | Path = ".cache/benchmarks") -> dict[str, Path]:
+def ensure_public_corpus(
+    cache_dir: str | Path = ".cache/benchmarks", corpus_keys: list[str] | None = None
+) -> dict[str, Path]:
     """Downloads public evaluation documents into a local cache directory if not already present."""
+    selected = (
+        PUBLIC_BENCHMARK_CORPORA if corpus_keys is None else {k: PUBLIC_BENCHMARK_CORPORA[k] for k in corpus_keys}
+    )
     root = Path(cache_dir)
     root.mkdir(parents=True, exist_ok=True)
     resolved: dict[str, Path] = {}
-    for key, spec in PUBLIC_BENCHMARK_CORPORA.items():
+    for key, spec in selected.items():
         dst = root / spec["filename"]
         if not dst.exists() or dst.stat().st_size == 0:
             logger.info("Downloading public benchmark document: %s", spec["url"])

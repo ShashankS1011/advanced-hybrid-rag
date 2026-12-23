@@ -109,7 +109,9 @@ class HybridRAGMCPServer:
         orig_top_n = settings.RERANK_TOP_N
         top_n = arguments.get("top_n")
         if top_n is not None:
-            settings.RERANK_TOP_N = max(1, int(top_n))
+            if isinstance(top_n, bool) or not isinstance(top_n, int) or not (1 <= top_n <= 20):
+                raise ValueError("top_n must be an integer between 1 and 20.")
+            settings.RERANK_TOP_N = top_n
 
         try:
             docs = self.pipeline.retrieve_chunks(question, doc_filter=doc_filter)

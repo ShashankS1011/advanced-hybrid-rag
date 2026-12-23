@@ -9,7 +9,7 @@ import threading
 import time
 from collections import defaultdict
 
-from fastapi import HTTPException, Request, UploadFile
+from fastapi import HTTPException, Request, Response, UploadFile
 
 from src.config import settings
 from src.security import SUPPORTED_UPLOAD_EXTENSIONS, sanitize_upload_filename
@@ -129,8 +129,24 @@ def verify_api_auth(request: Request) -> None:
         )
 
 
-def enforce_rate_limit(request: Request) -> None:
-    """Enforces sliding-window per-IP RPM limits when API_RATE_LIMIT_RPM > 0."""
+def rate_limit_headers(rpm_limit: int, remaining: int) -> dict[str, str]:
+    """Builds the rate limit headers exposed on allowed and rejected responses."""
+    return {
+        "X-RateLimit-Limit": str(rpm_limit),
+        "X-RateLimit-Remaining": str(remaining),
+    }
+
+
+def enforce_rate_limit(request: Request, response: Response) -> None:
+    """Enforces sliding-window per-IP RPM limits when API_RATE_LIMIT_RPM > 0.
+
+    Allowed responses carry X-RateLimit-Limit and X-RateLimit-Remaining
+    headers. FastAPI merges headers set on the injected response into the
+    final response, except when an endpoint returns a response directly
+    (such as streaming) or raises an HTTPException, so the values are also
+    stored on request.state for the timing middleware in src.api to apply
+    on every path, including the 429 raised here.
+    """
     rpm_limit = int(getattr(settings, "API_RATE_LIMIT_RPM", 0) or 0)
     if rpm_limit <= 0:
         return
@@ -147,10 +163,21 @@ def enforce_rate_limit(request: Request) -> None:
         recent = [ts for ts in _REQUEST_WINDOWS[client_ip] if ts > cutoff]
         if len(recent) >= rpm_limit:
             _REQUEST_WINDOWS[client_ip] = recent
-            raise HTTPException(
-                status_code=429,
-                detail=f"Rate limit exceeded ({rpm_limit} requests per minute).",
-                headers={"Retry-After": "60"},
-            )
-        recent.append(now)
-        _REQUEST_WINDOWS[client_ip] = recent
+            remaining = 0
+            exceeded = True
+        else:
+            recent.append(now)
+            _REQUEST_WINDOWS[client_ip] = recent
+            remaining = rpm_limit - len(recent)
+            exceeded = False
+
+    request.state.rate_limit_limit = rpm_limit
+    request.state.rate_limit_remaining = remaining
+    response.headers.update(rate_limit_headers(rpm_limit, remaining))
+
+    if exceeded:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Rate limit exceeded ({rpm_limit} requests per minute).",
+            headers={**rate_limit_headers(rpm_limit, remaining), "Retry-After": "60"},
+        )

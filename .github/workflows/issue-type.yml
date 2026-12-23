@@ -1,0 +1,56 @@
+name: Issue Type
+
+on:
+  issues:
+    types: [opened, labeled]
+
+permissions:
+  issues: write
+
+jobs:
+  set-type:
+    name: Set issue type from title and labels
+    if: github.event.issue.type == null
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve and apply type
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const title = (issue.title || "").toLowerCase();
+            const labels = (issue.labels || []).map((l) => l.name.toLowerCase());
+            let wanted = "Task";
+            if (labels.includes("bug") || title.startsWith("[bug]") || title.startsWith("fix")) {
+              wanted = "Bug";
+            } else if (
+              labels.includes("enhancement") ||
+              title.startsWith("[feature]") ||
+              title.startsWith("feat") ||
+              title.startsWith("perf")
+            ) {
+              wanted = "Feature";
+            }
+            const data = await github.graphql(
+              `query($owner: String!, $repo: String!) {
+                 repository(owner: $owner, name: $repo) {
+                   issueTypes(first: 20) { nodes { id name } }
+                 }
+               }`,
+              { owner: context.repo.owner, repo: context.repo.repo }
+            );
+            const types = data.repository.issueTypes?.nodes || [];
+            const match = types.find((t) => t.name === wanted);
+            if (!match) {
+              core.warning(`Issue type ${wanted} is not available in this repository.`);
+              return;
+            }
+            await github.graphql(
+              `mutation($id: ID!, $typeId: ID!) {
+                 updateIssue(input: { id: $id, issueTypeId: $typeId }) {
+                   issue { number }
+                 }
+               }`,
+              { id: issue.node_id, typeId: match.id }
+            );
+            core.info(`Set issue #${issue.number} type to ${wanted}.`);

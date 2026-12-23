@@ -125,6 +125,8 @@ result = pipeline.generate_answer("What was Q4 2025 revenue?")
 hybrid-rag query data/financial_report.pdf -q "What was Q4 2025 revenue?" --json
 ```
 
+For slow local models, add `--timeout 120.5` to allow 120.5 seconds per LLM request. Omit the flag to use `LLM_TIMEOUT_SECONDS`.
+
 <details>
 <summary>Sample JSON output (cited answer, sources, retrieval weights, and citation verification)</summary>
 

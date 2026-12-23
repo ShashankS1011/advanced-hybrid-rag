@@ -1,24 +1,27 @@
 from unittest.mock import MagicMock
 
+import pytest
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 import hybrid_rag
 from hybrid_rag import cli
 from src.api import _INGEST_JOBS, _PIPELINE_REGISTRY, app
 from src.evaluate import compute_faithfulness_score, evaluate_rag_pipeline
+from src.llm_providers import OpenAICompatibleChatModel, _parse_sse_delta
 from src.pipeline import RAGPipeline
 
 client = TestClient(app)
 
 
 def test_public_hybrid_rag_namespace_and_cli_version(capsys, tmp_path, monkeypatch):
-    assert hybrid_rag.__version__ == "1.4.3"
+    assert hybrid_rag.__version__ == "1.4.4"
     assert hybrid_rag.RAGPipeline is RAGPipeline
     exit_code = cli.main(["version"])
     assert exit_code == 0
     captured = capsys.readouterr()
-    assert "1.4.3" in captured.out
+    assert "1.4.4" in captured.out
 
     # Verify CLI UI entrypoint resolves bundled hybrid_rag/streamlit_app.py outside a repo checkout
     monkeypatch.chdir(tmp_path)
@@ -379,8 +382,6 @@ def test_hybrid_rag_http_client_sync_and_async():
 
 
 
-
-
 def _mock_query_pipeline(monkeypatch, docs):
     from types import SimpleNamespace
     from unittest.mock import MagicMock
@@ -488,3 +489,224 @@ def test_cli_query_parser_filter_file_defaults():
         ["query", "a.pdf", "-q", "What?", "--filter-file", "a.pdf"]
     )
     assert args.filter_files == ["a.pdf"]
+@pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "abc"])
+def test_cli_query_rejects_invalid_timeout(value, capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.build_parser().parse_args(["query", "report.pdf", "-q", "revenue", "--timeout", value])
+    assert exc.value.code == 2
+    assert "--timeout" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("options, expected", [([], 45.0), (["--timeout", "120.5"], 120.5)])
+def test_cli_query_timeout_is_scoped_to_one_query(monkeypatch, options, expected):
+    from src.config import settings
+
+    monkeypatch.setattr(settings, "LLM_TIMEOUT_SECONDS", 45.0)
+
+    def create_pipeline(path):
+        assert settings.LLM_TIMEOUT_SECONDS == expected
+        pipeline = MagicMock()
+        pipeline.generate_answer.return_value = {"answer": "No results", "sources": []}
+        return pipeline
+
+    monkeypatch.setattr("src.pipeline.RAGPipeline", create_pipeline)
+    assert cli.main(["query", "report.pdf", "-q", "revenue", *options]) == 0
+    assert settings.LLM_TIMEOUT_SECONDS == 45.0
+
+
+def test_cli_query_filter_file_and_json_output(capsys, tmp_path, monkeypatch):
+    import json
+    from unittest.mock import MagicMock
+
+    import hybrid_rag.cli as cli_mod
+
+    mock_pipeline = MagicMock()
+    mock_pipeline.doc_id = "test_doc_id"
+    mock_pipeline.last_retrieval_meta = {}
+    mock_pipeline.retrieve_chunks.return_value = [
+        Document(
+            page_content="Policy text",
+            metadata={"source_file": "handbook.pdf", "page_number": 2},
+        )
+    ]
+    mock_pipeline.stream_answer.return_value = iter(["Policy answer"])
+
+    monkeypatch.setattr("src.pipeline.RAGPipeline", lambda *args, **kwargs: mock_pipeline)
+
+    doc_path = tmp_path / "handbook.pdf"
+    doc_path.write_text("dummy content", encoding="utf-8")
+
+    exit_code = cli_mod.main(["query", str(doc_path), "-q", "policy", "--filter-file", "handbook.pdf", "--json"])
+
+    assert exit_code == 0
+    mock_pipeline.retrieve_chunks.assert_called_once_with("policy", doc_filter=["handbook.pdf"])
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["question"] == "policy"
+    assert payload["answer"] == "Policy answer"
+    assert payload["sources"][0]["file"] == "handbook.pdf"
+
+
+def test_cli_query_empty_results_text_and_json(capsys, tmp_path, monkeypatch):
+    import json
+    from unittest.mock import MagicMock
+
+    import hybrid_rag.cli as cli_mod
+
+    mock_pipeline = MagicMock()
+    mock_pipeline.doc_id = "test_doc_id"
+    mock_pipeline.last_retrieval_meta = {}
+    mock_pipeline.retrieve_chunks.return_value = []
+
+    monkeypatch.setattr("src.pipeline.RAGPipeline", lambda *args, **kwargs: mock_pipeline)
+
+    doc_path = tmp_path / "doc.pdf"
+    doc_path.write_text("dummy content", encoding="utf-8")
+
+    assert cli_mod.main(["query", str(doc_path), "-q", "nothing", "--filter-file", "missing.pdf"]) == 0
+    assert "couldn't find" in capsys.readouterr().out
+
+    assert cli_mod.main(["query", str(doc_path), "-q", "nothing", "--filter-file", "missing.pdf", "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["sources"] == []
+
+
+def test_cli_config_json_output_hides_secret_values(capsys, tmp_path, monkeypatch):
+    import json
+
+    from src.config import settings
+
+    secrets = {
+        "GROQ_API_KEY": "groq_secret_value_123",
+        "LLM_API_KEY": "llm_secret_value_456",
+        "API_AUTH_TOKEN": "auth_secret_value_789",
+    }
+    for name, value in secrets.items():
+        monkeypatch.setattr(settings, name, value)
+    monkeypatch.setenv("HF_TOKEN", "hf_secret_value_000")
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "groq")
+    monkeypatch.setattr(settings, "CHROMA_DB_DIR", str(tmp_path / "chroma"))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text("PLACEHOLDER=1\n", encoding="utf-8")
+
+    assert cli.main(["config", "--json"]) == 0
+    out = capsys.readouterr().out
+    for value in [*secrets.values(), "hf_secret_value_000"]:
+        assert value not in out
+
+    payload = json.loads(out)
+    assert payload["provider"] == "groq"
+    assert payload["provider_configured"] is True
+    assert payload["model"] == settings.active_model_name
+    assert payload["groq_model"] == settings.GROQ_MODEL
+    assert payload["embedding_model"] == settings.EMBEDDING_MODEL
+    assert payload["chroma_db_dir"] == str(tmp_path / "chroma")
+    assert payload["chunk_size"] == settings.CHUNK_SIZE
+    assert payload["chunk_overlap"] == settings.CHUNK_OVERLAP
+    assert payload["top_k_retrieval"] == settings.TOP_K_RETRIEVAL
+    assert payload["dense_k"] == settings.DENSE_K
+    assert payload["sparse_k"] == settings.SPARSE_K
+    assert payload["rerank_top_n"] == settings.RERANK_TOP_N
+    assert payload["dense_weight"] == settings.DENSE_WEIGHT
+    assert payload["sparse_weight"] == settings.SPARSE_WEIGHT
+    assert payload["temperature"] == settings.TEMPERATURE
+    assert payload["rate_limit_seconds"] == settings.RATE_LIMIT_SECONDS
+    assert payload["api_rate_limit_rpm"] == settings.API_RATE_LIMIT_RPM
+    assert payload["auth_configured"] is True
+    assert payload["groq_api_key_configured"] is True
+    assert payload["llm_api_key_configured"] is True
+    assert payload["api_auth_token_configured"] is True
+    assert payload["hf_token_configured"] is True
+    assert payload["env_file_present"] is True
+
+
+def test_cli_config_plain_output_hides_secret_values(capsys, tmp_path, monkeypatch):
+    from src.config import settings
+
+    secrets = {
+        "GROQ_API_KEY": "plain_groq_secret_123",
+        "LLM_API_KEY": "plain_llm_secret_456",
+        "API_AUTH_TOKEN": "plain_auth_secret_789",
+    }
+    for name, value in secrets.items():
+        monkeypatch.setattr(settings, name, value)
+    monkeypatch.setenv("HF_TOKEN", "plain_hf_secret_000")
+    monkeypatch.chdir(tmp_path)
+
+    assert cli.main(["config"]) == 0
+    out = capsys.readouterr().out
+    for value in [*secrets.values(), "plain_hf_secret_000"]:
+        assert value not in out
+    assert "provider:" in out
+    assert "embedding_model:" in out
+    assert "chroma_db_dir:" in out
+    assert "chunk_size:" in out
+    assert "top_k_retrieval:" in out
+    assert "temperature:" in out
+    assert "rate_limit_seconds:" in out
+    assert "auth_configured: True" in out
+    assert "groq_api_key_configured: True" in out
+    assert "llm_api_key_configured: True" in out
+    assert "api_auth_token_configured: True" in out
+    assert "hf_token_configured: True" in out
+    assert "env_file_present:" in out
+
+
+def test_cli_config_reports_unconfigured_secrets_as_false(capsys, tmp_path, monkeypatch):
+    import json
+
+    from src.config import settings
+
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "")
+    monkeypatch.setattr(settings, "LLM_API_KEY", "")
+    monkeypatch.setattr(settings, "API_AUTH_TOKEN", "")
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    monkeypatch.delenv("HUGGING_FACE_HUB_TOKEN", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    assert cli.main(["config", "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["auth_configured"] is False
+    assert payload["groq_api_key_configured"] is False
+    assert payload["llm_api_key_configured"] is False
+    assert payload["api_auth_token_configured"] is False
+    assert payload["hf_token_configured"] is False
+    assert payload["env_file_present"] is False
+
+
+def test_parse_sse_delta_ignores_non_data_lines():
+    assert _parse_sse_delta("") is None
+    assert _parse_sse_delta(": keep-alive") is None
+    assert _parse_sse_delta("data: ") is None
+
+
+def test_parse_sse_delta_done_marker_returns_empty_string():
+    assert _parse_sse_delta("data: [DONE]") == ""
+
+
+def test_parse_sse_delta_reads_json_delta():
+    assert _parse_sse_delta('data: {"choices": [{"delta": {"content": "Hi"}}]}') == "Hi"
+    assert _parse_sse_delta('data: {"choices": [{"delta": {}}]}') == ""
+
+
+def test_openai_compatible_payload_maps_message_roles():
+    model = OpenAICompatibleChatModel(model_name="test-model", base_url="http://testserver/v1")
+    messages = [SystemMessage(content="Be brief."), HumanMessage(content="Hi"), AIMessage(content="Hello")]
+
+    payload = model._to_payload(messages)
+
+    assert payload["model"] == "test-model"
+    assert payload["stream"] is False
+    assert payload["messages"] == [
+        {"role": "system", "content": "Be brief."},
+        {"role": "user", "content": "Hi"},
+        {"role": "assistant", "content": "Hello"},
+    ]
+
+
+def test_openai_compatible_headers_add_authorization_only_with_api_key():
+    without_key = OpenAICompatibleChatModel(model_name="m", base_url="http://testserver/v1")
+    with_key = OpenAICompatibleChatModel(model_name="m", base_url="http://testserver/v1", api_key="test-key")
+
+    assert "Authorization" not in without_key._headers()
+    assert with_key._headers()["Authorization"] == "Bearer test-key"
+

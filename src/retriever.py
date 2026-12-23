@@ -488,6 +488,20 @@ class HybridRetrieverBuilder:
                     )
         return cls._embeddings_cache
 
+    @classmethod
+    def clear_embeddings_cache(cls) -> int:
+        """Clears the cached embeddings singleton.
+
+        Returns 1 if a cached instance was removed, or 0 if the cache was
+        already empty. Safe to call repeatedly; the next call to
+        ``_get_or_create_embeddings`` creates a fresh instance.
+        """
+        with cls._embeddings_lock:
+            if cls._embeddings_cache is None:
+                return 0
+            cls._embeddings_cache = None
+            return 1
+
     def _build_dense_retriever(self):
         """Initializes dense vector search via the configured VectorBackend."""
         return self.vector_backend.as_retriever(

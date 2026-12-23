@@ -24,6 +24,9 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Check version matches tag
+        run: python3 scripts/check_version.py
+
       - name: Run Ruff checks
         uses: astral-sh/ruff-action@v3
         with:
@@ -49,7 +52,18 @@ jobs:
           cp dist/* release-assets/
           .venv/bin/python -m src.evaluate --compare --pdf data/financial_report.pdf --top-k 4 --output release-assets/comparison.json
           .venv/bin/python scripts/plot_benchmarks.py --input release-assets/comparison.json --output release-assets/comparison.svg
-          (cd release-assets && sha256sum * > sha256sums.txt)
+
+      - name: Generate SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          path: dist
+          format: spdx-json
+          output-file: release-assets/sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Write checksums
+        run: (cd release-assets && sha256sum * > sha256sums.txt)
 
       - name: Upload built distributions
         uses: actions/upload-artifact@v7
@@ -60,7 +74,7 @@ jobs:
 
       - name: Attest package build provenance
         if: github.repository_owner == 'ShashankS1011'
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: "dist/*"
 

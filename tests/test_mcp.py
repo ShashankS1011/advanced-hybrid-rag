@@ -107,3 +107,39 @@ def test_mcp_server_stdio_roundtrip_and_security_rejection():
     assert lines[0]["id"] == 10
     assert lines[1]["id"] == 11
     assert lines[1]["result"]["isError"] is True
+
+
+def test_mcp_server_query_documents_top_n_bounds(monkeypatch):
+    pipe = _make_mock_pipeline()
+    server = HybridRAGMCPServer(pipeline=pipe)
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "groq")
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "")
+
+    for valid_top_n in (1, 20):
+        res = server.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 20 + valid_top_n,
+                "method": "tools/call",
+                "params": {
+                    "name": "query_documents",
+                    "arguments": {"question": "What was Q4 revenue?", "top_n": valid_top_n},
+                },
+            }
+        )
+        assert res["result"]["isError"] is False
+
+    for idx, invalid_top_n in enumerate((0, -3, 21, True), start=50):
+        res = server.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": idx,
+                "method": "tools/call",
+                "params": {
+                    "name": "query_documents",
+                    "arguments": {"question": "What was Q4 revenue?", "top_n": invalid_top_n},
+                },
+            }
+        )
+        assert res["result"]["isError"] is True
+        assert "top_n" in res["result"]["content"][0]["text"]

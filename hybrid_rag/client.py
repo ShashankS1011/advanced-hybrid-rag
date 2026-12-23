@@ -60,6 +60,17 @@ class HybridRAGClient(_BaseClient):
         resp.raise_for_status()
         return resp.json()
 
+    def get_page_preview(self, doc_id: str, page_number: int, *, file: str | None = None, dpi: int = 150) -> bytes:
+        """Fetch a rendered PDF page as PNG bytes."""
+        params: dict[str, int | str] = {"dpi": dpi}
+        if file is not None:
+            params["file"] = file
+        resp = self._client.get(
+            self._url(f"/documents/{doc_id}/pages/{page_number}.png"), params=params, headers=self._headers()
+        )
+        resp.raise_for_status()
+        return resp.content
+
     def upload(self, file_path: str | Path) -> dict[str, Any]:
         target = Path(file_path)
         with target.open("rb") as handle:
@@ -142,6 +153,21 @@ class HybridRAGClient(_BaseClient):
         resp.raise_for_status()
         return resp.json()
 
+    def list_jobs(self) -> list[dict[str, Any]]:
+        resp = self._client.get(self._url("/jobs"), headers=self._headers())
+        resp.raise_for_status()
+        return resp.json()
+
+    def get_job(self, job_id: str) -> dict[str, Any]:
+        resp = self._client.get(self._url(f"/jobs/{job_id}"), headers=self._headers())
+        resp.raise_for_status()
+        return resp.json()
+
+    def delete_job(self, job_id: str) -> dict[str, Any]:
+        resp = self._client.delete(self._url(f"/jobs/{job_id}"), headers=self._headers())
+        resp.raise_for_status()
+        return resp.json()
+
 
 class AsyncHybridRAGClient(_BaseClient):
     """Asynchronous HTTP client for querying and SSE streaming against the Hybrid RAG API."""
@@ -171,6 +197,19 @@ class AsyncHybridRAGClient(_BaseClient):
         resp = await self._client.get(self._url("/health"), headers=self._headers())
         resp.raise_for_status()
         return resp.json()
+
+    async def get_page_preview(
+        self, doc_id: str, page_number: int, *, file: str | None = None, dpi: int = 150
+    ) -> bytes:
+        """Fetch a rendered PDF page as PNG bytes."""
+        params: dict[str, int | str] = {"dpi": dpi}
+        if file is not None:
+            params["file"] = file
+        resp = await self._client.get(
+            self._url(f"/documents/{doc_id}/pages/{page_number}.png"), params=params, headers=self._headers()
+        )
+        resp.raise_for_status()
+        return resp.content
 
     async def query(
         self,
@@ -219,6 +258,21 @@ class AsyncHybridRAGClient(_BaseClient):
                 if raw == "[DONE]":
                     break
                 yield json.loads(raw)
+
+    async def list_jobs(self) -> list[dict[str, Any]]:
+        resp = await self._client.get(self._url("/jobs"), headers=self._headers())
+        resp.raise_for_status()
+        return resp.json()
+
+    async def get_job(self, job_id: str) -> dict[str, Any]:
+        resp = await self._client.get(self._url(f"/jobs/{job_id}"), headers=self._headers())
+        resp.raise_for_status()
+        return resp.json()
+
+    async def delete_job(self, job_id: str) -> dict[str, Any]:
+        resp = await self._client.delete(self._url(f"/jobs/{job_id}"), headers=self._headers())
+        resp.raise_for_status()
+        return resp.json()
 
 
 __all__ = ["HybridRAGClient", "AsyncHybridRAGClient"]

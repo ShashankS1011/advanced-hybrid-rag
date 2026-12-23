@@ -95,6 +95,21 @@ def test_hybrid_retriever_builder_requires_documents():
         HybridRetrieverBuilder([])
 
 
+def test_clear_embeddings_cache_populated_empty_and_double_call():
+    original_cache = HybridRetrieverBuilder._embeddings_cache
+    try:
+        HybridRetrieverBuilder._embeddings_cache = object()
+
+        assert HybridRetrieverBuilder.clear_embeddings_cache() == 1
+        assert HybridRetrieverBuilder._embeddings_cache is None
+
+        # A second call on the now empty cache is a no op.
+        assert HybridRetrieverBuilder.clear_embeddings_cache() == 0
+        assert HybridRetrieverBuilder._embeddings_cache is None
+    finally:
+        HybridRetrieverBuilder._embeddings_cache = original_cache
+
+
 def test_bm25_adapter_returns_ranked_documents():
     documents = [
         Document(page_content="alpha beta gamma"),

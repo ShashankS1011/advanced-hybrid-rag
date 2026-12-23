@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import subprocess
 import sys
@@ -86,7 +87,26 @@ def _cmd_ui(args: argparse.Namespace) -> int:
     return subprocess.call(cmd)
 
 
+def _positive_timeout(value: str) -> float:
+    timeout = float(value)
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise argparse.ArgumentTypeError("timeout must be a positive finite number of seconds")
+    return timeout
+
+
 def _cmd_query(args: argparse.Namespace) -> int:
+    from src.config import settings
+
+    previous_timeout = settings.LLM_TIMEOUT_SECONDS
+    if args.timeout is not None:
+        settings.LLM_TIMEOUT_SECONDS = args.timeout
+    try:
+        return _run_query(args)
+    finally:
+        settings.LLM_TIMEOUT_SECONDS = previous_timeout
+
+
+def _run_query(args: argparse.Namespace) -> int:
     from src.config import settings
     from src.pipeline import RAGPipeline, verify_answer_citations
 
@@ -221,6 +241,85 @@ def _cmd_health(args: argparse.Namespace) -> int:
     return 0 if healthy else 1
 
 
+def _sanitize_url(url: str) -> str:
+    """Return a URL without credentials, query string, or fragment."""
+    from urllib.parse import urlsplit, urlunsplit
+
+    value = (url or "").strip()
+    if not value:
+        return ""
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return ""
+    if not parts.scheme or not parts.netloc:
+        return value.split("?", 1)[0].split("#", 1)[0]
+    host = parts.hostname or ""
+    if parts.port:
+        host = f"{host}:{parts.port}"
+    return urlunsplit((parts.scheme, host, parts.path, "", ""))
+
+
+def _sanitized_config() -> dict:
+    """Build a view of runtime settings that is safe to print or share.
+
+    Secret values are never included. Each secret is reported only as a
+    boolean flag showing whether it is configured.
+    """
+    from src.config import settings
+
+    env_present = Path(".env").is_file() or (Path(__file__).resolve().parent.parent / ".env").is_file()
+    return {
+        "version": __version__,
+        "provider": (settings.LLM_PROVIDER or "groq").strip().lower(),
+        "provider_configured": settings.is_provider_configured(),
+        "model": settings.active_model_name,
+        "groq_model": settings.GROQ_MODEL,
+        "llm_model": settings.LLM_MODEL,
+        "llm_base_url": _sanitize_url(settings.LLM_BASE_URL),
+        "embedding_model": settings.EMBEDDING_MODEL,
+        "rerank_model": settings.RERANK_MODEL,
+        "device": settings.DEVICE,
+        "vector_backend": settings.VECTOR_BACKEND,
+        "reranker_backend": settings.RERANKER_BACKEND,
+        "chroma_db_dir": settings.CHROMA_DB_DIR,
+        "chroma_collection_name": settings.CHROMA_COLLECTION_NAME,
+        "chunk_size": settings.CHUNK_SIZE,
+        "chunk_overlap": settings.CHUNK_OVERLAP,
+        "top_k_retrieval": settings.TOP_K_RETRIEVAL,
+        "dense_k": settings.DENSE_K,
+        "sparse_k": settings.SPARSE_K,
+        "rerank_top_n": settings.RERANK_TOP_N,
+        "dense_weight": settings.DENSE_WEIGHT,
+        "sparse_weight": settings.SPARSE_WEIGHT,
+        "temperature": settings.TEMPERATURE,
+        "score_threshold": settings.SCORE_THRESHOLD,
+        "max_output_tokens": settings.MAX_OUTPUT_TOKENS,
+        "max_context_chars": settings.MAX_CONTEXT_CHARS,
+        "rate_limit_seconds": settings.RATE_LIMIT_SECONDS,
+        "api_rate_limit_rpm": settings.API_RATE_LIMIT_RPM,
+        "daily_global_query_limit": settings.DAILY_GLOBAL_QUERY_LIMIT,
+        "auth_configured": bool((settings.API_AUTH_TOKEN or "").strip()),
+        "groq_api_key_configured": bool((settings.GROQ_API_KEY or "").strip()),
+        "llm_api_key_configured": bool((settings.LLM_API_KEY or "").strip()),
+        "api_auth_token_configured": bool((settings.API_AUTH_TOKEN or "").strip()),
+        "hf_token_configured": bool(
+            (os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN") or "").strip()
+        ),
+        "env_file_present": env_present,
+    }
+
+
+def _cmd_config(args: argparse.Namespace) -> int:
+    payload = _sanitized_config()
+    if args.json:
+        print(json.dumps(payload, indent=2))
+    else:
+        for key, value in payload.items():
+            print(f"{key}: {value}")
+    return 0
+
+
 def _cmd_ingest(args: argparse.Namespace) -> int:
     from src.pipeline import RAGPipeline
 
@@ -277,6 +376,9 @@ def build_parser() -> argparse.ArgumentParser:
     query_p.add_argument("--provider", choices=["groq", "ollama", "openai_compatible"], default=None)
     query_p.add_argument("--model", default=None, help="Optional model name override")
     query_p.add_argument(
+        "--timeout", type=_positive_timeout, metavar="SECONDS", help="Override LLM_TIMEOUT_SECONDS for this query"
+    )
+    query_p.add_argument(
         "--filter-file",
         dest="filter_files",
         action="append",
@@ -291,6 +393,10 @@ def build_parser() -> argparse.ArgumentParser:
     health_p = sub.add_parser("health", help="Verify local storage, LLM configuration, and endpoint readiness")
     health_p.add_argument("--json", action="store_true", help="Output structured JSON diagnostics")
     health_p.set_defaults(handler=_cmd_health)
+
+    config_p = sub.add_parser("config", help="Print sanitized runtime settings without secret values")
+    config_p.add_argument("--json", action="store_true", help="Output structured JSON settings")
+    config_p.set_defaults(handler=_cmd_config)
 
     ingest_p = sub.add_parser("ingest", help="Pre-index document(s) into ChromaDB, BM25, and chunk caches")
     ingest_p.add_argument("documents", nargs="+", help="One or more supported document paths")

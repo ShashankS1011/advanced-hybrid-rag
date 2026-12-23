@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "advanced-hybrid-rag"
-version = "1.4.3"
+version = "1.4.4"
 description = "Open-source production Hybrid RAG engine combining BM25, isolated ChromaDB, FlashRank reranking, and Groq/Ollama streaming with FastAPI and Streamlit."
 readme = "README.md"
 license = "MIT"

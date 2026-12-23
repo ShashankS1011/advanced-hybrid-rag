@@ -17,6 +17,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      - name: Check version consistency
+        run: python3 scripts/check_version.py
+
       - name: Run Ruff linter
         uses: astral-sh/ruff-action@v3
         with:

@@ -1,0 +1,36 @@
+name: Streamlit Health
+
+on:
+  schedule:
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "app.py"
+      - "hybrid_rag/streamlit_app.py"
+      - ".github/workflows/streamlit-health.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  health:
+    name: Deployed app health check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check health endpoint
+        env:
+          APP_URL: https://shashanks1011-advanced-hybrid-rag-app-sofcpx.streamlit.app
+        run: |
+          for attempt in 1 2 3 4 5; do
+            body="$(curl -fsS --max-time 30 "${APP_URL}/_stcore/health" || true)"
+            echo "Attempt ${attempt}: ${body}"
+            if [ "${body}" = "ok" ]; then
+              echo "Streamlit app is healthy." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "Streamlit health check failed after 5 attempts." >> "$GITHUB_STEP_SUMMARY"
+          exit 1

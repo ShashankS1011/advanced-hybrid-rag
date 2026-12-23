@@ -50,6 +50,30 @@ _ADVERSARIAL_PATTERNS = [
     re.compile(r"javascript\s*:", re.IGNORECASE),
 ]
 
+# Invisible formatting characters an attacker can hide inside a blocked
+# phrase ("ig\u200bnore previous instructions") so the regexes below never
+# see the phrase. They are stripped from the copy used for matching only;
+# the caller's text is never modified, so normal Unicode queries (including
+# scripts that use ZWNJ/ZWJ) pass through unchanged.
+_INVISIBLE_CHARS = frozenset(
+    "\u00ad"  # soft hyphen
+    "\u061c"  # Arabic letter mark
+    "\u180e"  # Mongolian vowel separator
+    "\u200b\u200c\u200d"  # zero-width space / non-joiner / joiner
+    "\u2060"  # word joiner
+    "\u2061\u2062\u2063\u2064"  # invisible operators
+    "\u206a\u206b\u206c\u206d\u206e\u206f"  # deprecated format controls
+    "\ufeff"  # zero-width no-break space / BOM
+    "\ufff9\ufffa\ufffb"  # interlinear annotation anchors
+)
+_INVISIBLE_TABLE = {ord(ch): None for ch in _INVISIBLE_CHARS}
+
+
+def _strip_invisible(text: str) -> str:
+    """Removes invisible formatting characters so they cannot split a blocked phrase."""
+    return text.translate(_INVISIBLE_TABLE)
+
+
 _INDIRECT_INJECTION_PATTERNS = [
     re.compile(r"(ignore|disregard|forget)\s+(all\s+|the\s+)?(previous|prior|above)\s+instructions", re.IGNORECASE),
     re.compile(r"<\|(?:im_start|im_end|system|assistant|user)\|>", re.IGNORECASE),
@@ -92,7 +116,7 @@ def sanitize_retrieved_context(text: str) -> str:
 
 def check_prompt_security(query: str, max_length: int = 500) -> SecurityCheckResult:
     """Validates user query against adversarial prompt injection, jailbreaks, and structural limits."""
-    clean = str(query or "").strip()
+    clean = _strip_invisible(str(query or "")).strip()
     if not clean:
         return SecurityCheckResult(False, "Query cannot be empty or whitespace.")
 
