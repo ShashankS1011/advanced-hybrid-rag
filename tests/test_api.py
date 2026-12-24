@@ -678,6 +678,8 @@ def test_health_readiness_returns_200_when_ready(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "CHROMA_DB_DIR", str(tmp_path))
     monkeypatch.setattr(settings, "LLM_PROVIDER", "groq")
     monkeypatch.setattr(settings, "GROQ_API_KEY", "test-key")
+    monkeypatch.setattr(settings, "VECTOR_BACKEND", "test-vector")
+    monkeypatch.setattr(settings, "RERANKER_BACKEND", "test-reranker")
 
     response = client.get("/health/readiness")
     assert response.status_code == 200
@@ -685,6 +687,7 @@ def test_health_readiness_returns_200_when_ready(tmp_path, monkeypatch):
     assert data["status"] == "ready"
     assert data["checks"]["chromadb"]["status"] == "ok"
     assert data["checks"]["llm"]["status"] == "ok"
+    assert data["backends"] == {"vector": "test-vector", "reranker": "test-reranker"}
 
 
 def test_health_readiness_returns_503_when_chromadb_unconfigured(monkeypatch):
@@ -692,6 +695,8 @@ def test_health_readiness_returns_503_when_chromadb_unconfigured(monkeypatch):
 
     monkeypatch.setattr(settings, "CHROMA_DB_DIR", "")
     monkeypatch.setattr(settings, "LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(settings, "VECTOR_BACKEND", "test-vector")
+    monkeypatch.setattr(settings, "RERANKER_BACKEND", "test-reranker")
 
     response = client.get("/health/readiness")
     assert response.status_code == 503
@@ -699,6 +704,7 @@ def test_health_readiness_returns_503_when_chromadb_unconfigured(monkeypatch):
     assert data["status"] == "not_ready"
     assert data["checks"]["chromadb"]["status"] == "error"
     assert data["checks"]["llm"]["status"] == "ok"
+    assert data["backends"] == {"vector": "test-vector", "reranker": "test-reranker"}
 
 
 def test_health_readiness_returns_503_when_llm_unconfigured(tmp_path, monkeypatch):
@@ -707,6 +713,8 @@ def test_health_readiness_returns_503_when_llm_unconfigured(tmp_path, monkeypatc
     monkeypatch.setattr(settings, "CHROMA_DB_DIR", str(tmp_path))
     monkeypatch.setattr(settings, "LLM_PROVIDER", "groq")
     monkeypatch.setattr(settings, "GROQ_API_KEY", "")
+    monkeypatch.setattr(settings, "VECTOR_BACKEND", "test-vector")
+    monkeypatch.setattr(settings, "RERANKER_BACKEND", "test-reranker")
 
     response = client.get("/health/readiness")
     assert response.status_code == 503
@@ -714,6 +722,7 @@ def test_health_readiness_returns_503_when_llm_unconfigured(tmp_path, monkeypatc
     assert data["status"] == "not_ready"
     assert data["checks"]["chromadb"]["status"] == "ok"
     assert data["checks"]["llm"]["status"] == "error"
+    assert data["backends"] == {"vector": "test-vector", "reranker": "test-reranker"}
 
 
 def test_openapi_metadata_json_logging_and_disk_purge(tmp_path, monkeypatch):
