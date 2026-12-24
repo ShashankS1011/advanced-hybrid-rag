@@ -27,7 +27,10 @@ DEFAULT_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 RELATED_PAIRS = (
     ("The quarterly revenue grew after the product launch", "Product launch drove quarterly revenue growth"),
     ("Upload a PDF and ask questions about its pages", "Ask questions about pages in an uploaded PDF"),
-    ("Hybrid search combines keyword search with vector retrieval", "Vector retrieval and keyword search power hybrid search"),
+    (
+        "Hybrid search combines keyword search with vector retrieval",
+        "Vector retrieval and keyword search power hybrid search",
+    ),
     ("Rotate the API key after it was exposed", "Replace the exposed API key and rotate credentials"),
 )
 UNRELATED_PAIRS = (
