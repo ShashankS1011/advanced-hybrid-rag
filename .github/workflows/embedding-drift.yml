@@ -1,0 +1,60 @@
+name: Embedding Drift Check
+
+on:
+  schedule:
+    - cron: "30 5 * * 1"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/config.py"
+      - "src/retriever.py"
+      - "scripts/check_embedding_drift.py"
+      - ".github/workflows/embedding-drift.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: embedding-drift-check
+  cancel-in-progress: false
+
+jobs:
+  drift:
+    name: Probe the configured embedding model
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Cache the embedding model
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/huggingface
+          key: embedding-model-all-MiniLM-L6-v2
+
+      - name: Install sentence transformers
+        run: |
+          python -m pip install --upgrade pip
+          pip install --no-cache-dir "sentence-transformers>=6.2.0"
+
+      - name: Run the drift probes
+        run: python scripts/check_embedding_drift.py --output embedding-drift.json
+
+      - name: Upload drift report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: embedding-drift-report
+          path: embedding-drift.json
+          if-no-files-found: ignore
+          retention-days: 30

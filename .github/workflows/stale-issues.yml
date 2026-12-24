@@ -1,0 +1,69 @@
+name: Stale Issue Reminder
+
+on:
+  schedule:
+    - cron: "0 10 * * 1"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+concurrency:
+  group: stale-issue-reminder
+  cancel-in-progress: false
+
+jobs:
+  remind:
+    name: Remind on inactive unassigned issues
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Label and comment once on stale issues
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const DAY_MS = 24 * 60 * 60 * 1000;
+            const STALE_DAYS = 60;
+            const MAX_PER_RUN = 20;
+            const MARKER = "<!-- stale-issue-reminder -->";
+            const SKIP_LABELS = new Set(["pinned", "security", "stale"]);
+
+            try {
+              await github.rest.issues.createLabel({
+                owner, repo, name: "stale", color: "ededed",
+                description: "No activity for a while, needs a fresh look",
+              });
+            } catch (error) {
+              if (error.status !== 422) throw error;
+            }
+
+            const issues = await github.paginate(github.rest.issues.listForRepo, {
+              owner, repo, state: "open", per_page: 100,
+            });
+            let acted = 0;
+            for (const issue of issues) {
+              if (acted >= MAX_PER_RUN) break;
+              if (issue.pull_request) continue;
+              if ((issue.assignees || []).length) continue;
+              const labels = new Set((issue.labels || []).map((l) => l.name));
+              if ([...labels].some((label) => SKIP_LABELS.has(label))) continue;
+              const inactiveDays = (Date.now() - new Date(issue.updated_at).getTime()) / DAY_MS;
+              if (inactiveDays < STALE_DAYS) continue;
+
+              await github.rest.issues.addLabels({
+                owner, repo, issue_number: issue.number, labels: ["stale"],
+              });
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: issue.number,
+                body: [
+                  MARKER,
+                  "This issue has had no activity for a while, so it is marked stale for a fresh look.",
+                  "",
+                  "If it is still valid, a short comment with current details keeps it open for contributors. If it no longer applies, closing it helps keep the backlog honest. Nothing is closed automatically.",
+                ].join("\n"),
+              });
+              acted += 1;
+            }
+            core.info(`Marked ${acted} stale issue(s).`);

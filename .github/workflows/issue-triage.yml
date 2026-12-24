@@ -1,0 +1,84 @@
+name: Issue Triage
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: issue-triage-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  triage:
+    name: Label and check for duplicates
+    if: github.event.issue.user.type != 'Bot' && github.event.issue.user.login != github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out default branch
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Suggest labels from issue text
+        id: labels
+        env:
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: |
+          python3 scripts/automation_rules.py triage --title "$ISSUE_TITLE" --body "$ISSUE_BODY" > triage.json
+          cat triage.json
+
+      - name: Apply labels and suggest possible duplicates
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require("fs");
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const issue = context.payload.issue;
+            const suggested = JSON.parse(fs.readFileSync("triage.json", "utf8")).labels || [];
+            const existing = new Set((issue.labels || []).map((l) => l.name));
+            const missing = suggested.filter((label) => !existing.has(label));
+            if (missing.length) {
+              await github.rest.issues.addLabels({
+                owner, repo, issue_number: issue.number, labels: missing,
+              });
+            }
+
+            const stop = new Set(["the", "a", "an", "and", "or", "to", "of", "in", "for", "with", "bug", "feature"]);
+            const tokens = (title) => new Set(
+              (title.toLowerCase().match(/[a-z0-9]+/g) || []).filter((t) => !stop.has(t) && t.length > 2)
+            );
+            const mine = tokens(issue.title);
+            if (!mine.size) return;
+            const open = await github.paginate(github.rest.issues.listForRepo, {
+              owner, repo, state: "open", per_page: 100,
+            });
+            const similar = [];
+            for (const other of open) {
+              if (other.number === issue.number || other.pull_request) continue;
+              const theirs = tokens(other.title);
+              if (!theirs.size) continue;
+              const shared = [...mine].filter((t) => theirs.has(t)).length;
+              const score = shared / new Set([...mine, ...theirs]).size;
+              if (score >= 0.5) similar.push({ number: other.number, title: other.title, score });
+            }
+            if (!similar.length) return;
+            similar.sort((a, b) => b.score - a.score);
+            const lines = similar.slice(0, 3).map((s) => `* #${s.number} ${s.title}`);
+            await github.rest.issues.createComment({
+              owner, repo, issue_number: issue.number,
+              body: [
+                "<!-- possible-duplicate -->",
+                "Thanks for opening this. It may overlap with an existing open issue:",
+                "",
+                ...lines,
+                "",
+                "If one of those already covers it, a comment there helps keep the discussion in one place. If yours is different, a short note on how it differs is enough.",
+              ].join("\n"),
+            });
