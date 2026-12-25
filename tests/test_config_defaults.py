@@ -7,4 +7,4 @@ def test_settings_defaults_when_optional_env_absent(monkeypatch):
     settings = Settings()
     assert settings.LLM_PROVIDER == "groq"
     assert settings.GROQ_API_KEY == ""
-    assert settings.active_model_name() == settings.GROQ_MODEL.strip()
+    assert settings.active_model_name == settings.GROQ_MODEL.strip()
