@@ -47,9 +47,10 @@ Inspect `details` in the JSON before interpreting a gain, especially on small se
 | Faithfulness Score | Higher means more sentences passed the support check. Numbers must occur in the context and at least 35% of eligible content tokens must match when present. Recognized abstentions score 1. Check whether a rise reflects more abstentions. |
 | Hallucination Rate | Lower is better. This is one minus faithfulness, so the same change appears in both scores. Review `unsupported_claims` to see which sentences failed. |
 
-Check the logs for skipped generation. On a generation error the current
-[evaluator](../src/evaluate.py) can substitute the reference text, inflating
-answer scores. Exclude such runs from model comparisons.
+For saved reports, check the logs for `LLM generation skipped in evaluation`.
+Versions with this [fallback](https://github.com/ShashankS1011/advanced-hybrid-rag/issues/261)
+can substitute reference text after a generation error. Exclude those runs
+from model comparisons.
 
 `--no-faithfulness` skips the last two checks. With `--ragas`, optional
 [faithfulness](https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/faithfulness/)
