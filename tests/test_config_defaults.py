@@ -1,4 +1,4 @@
-from src.config import Settings, active_model_name
+from src.config import Settings
 
 
 def test_settings_defaults_when_optional_env_absent(monkeypatch):
@@ -7,4 +7,4 @@ def test_settings_defaults_when_optional_env_absent(monkeypatch):
     settings = Settings()
     assert settings.LLM_PROVIDER == "groq"
     assert settings.GROQ_API_KEY == ""
-    assert active_model_name(settings) == settings.GROQ_MODEL.strip()
+    assert settings.active_model_name() == settings.GROQ_MODEL.strip()
