@@ -1,0 +1,6 @@
+{"id":"g1","question":"How does hybrid retrieval work?","expected_sources":["readme"],"language":"en","category":"retrieval"}
+{"id":"g2","question":"Como funciona la busqueda hibrida?","expected_sources":["readme"],"language":"es","category":"retrieval"}
+{"id":"g3","question":"Comment le cache reduit il la latence?","expected_sources":["cache"],"language":"fr","category":"cache"}
+{"id":"g4","question":"Wie schuetzt das System vor Prompt Angriffen?","expected_sources":["security"],"language":"de","category":"security"}
+{"id":"g5","question":"How are citations verified?","expected_sources":["citations"],"language":"en","category":"citations"}
+{"id":"g6","question":"How is a document ingested?","expected_sources":["ingest"],"language":"en","category":"ingestion"}

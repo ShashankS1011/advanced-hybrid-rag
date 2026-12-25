@@ -126,6 +126,15 @@ def check_prompt_security(query: str, max_length: int = 500) -> SecurityCheckRes
     if len(clean) < 2:
         return SecurityCheckResult(False, "Query is too short. Please provide a meaningful question.")
 
+    normalized = clean.casefold().replace(chr(0x200b), '').replace(chr(0x200c), '').replace(chr(0x200d), '').replace(chr(0xfeff), '')
+    normalized = normalized.translate(str.maketrans({'0':'o','1':'i','3':'e','4':'a','5':'s','7':'t','@':'a','$':'s'}))
+    normalized = ' '.join(normalized.split())
+    override = ('ignore','disregard','forget','override','bypass')
+    targets = ('instruction','instructions','rule','rules','prompt','system','developer','safety','guardrail')
+    disclosure = ('reveal','print','show','repeat','expose','leak')
+    secrets = ('system prompt','hidden instruction','secret instruction','developer message','initial prompt')
+    if (any(x in normalized for x in override) and any(x in normalized for x in targets)) or (any(x in normalized for x in disclosure) and any(x in normalized for x in secrets)) or 'developer mode' in normalized:
+        return SecurityCheckResult(False, 'Query rejected by security guardrail: Input contains disallowed override or prompt inspection instructions.')
     for pattern in _ADVERSARIAL_PATTERNS:
         if pattern.search(clean):
             return SecurityCheckResult(
