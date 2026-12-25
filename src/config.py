@@ -170,8 +170,8 @@ class Settings:
         """Returns the resolved model identifier for the active LLM provider."""
         provider = (self.LLM_PROVIDER or "groq").lower()
         if provider in ("ollama", "openai_compatible") and self.LLM_MODEL:
-            return self.LLM_MODEL
-        return self.LLM_MODEL or self.GROQ_MODEL
+            return self.LLM_MODEL.strip()
+        return (self.LLM_MODEL or "").strip() or self.GROQ_MODEL.strip()
 
     def is_provider_configured(self) -> bool:
         """Returns True when credentials/endpoints required for the configured LLM provider are present."""

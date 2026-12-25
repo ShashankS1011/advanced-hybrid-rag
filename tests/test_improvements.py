@@ -664,3 +664,14 @@ def test_ingestion_error_raised_on_invalid_inputs(tmp_path):
     bad_docx.write_bytes(b"not a zip")
     with pytest.raises(IngestionError, match="Failed to parse document"):
         DocumentIngestor().load_document(str(bad_docx))
+
+
+def test_active_model_name_trims_configured_spaces(monkeypatch):
+    from src.config import Settings
+
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setenv("LLM_MODEL", "  llama-3.1 8b  ")
+    monkeypatch.setenv("GROQ_MODEL", "  groq-model  ")
+    assert Settings().active_model_name == "llama-3.1 8b"
+    monkeypatch.setenv("LLM_MODEL", "   ")
+    assert Settings().active_model_name == "groq-model"
