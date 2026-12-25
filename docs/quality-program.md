@@ -26,7 +26,7 @@ Run one check by naming it after the command. Add the JSON flag when another too
 12. Schemathesis readiness validates the stored schema and provides a repeatable command for a local API.
 13. MCP snapshot compares exposed tool names with the stored expectation.
 14. SDK drift compares public client methods with the stored expectation.
-15. Hypothesis properties cover token handling, similarity bounds, token estimates, and groundedness bounds.
+15. Hypothesis properties cover token handling and similarity bounds.
 16. Mutation testing is configured for the quality package and runs in the deep automation job.
 17. Flaky quarantine requires an owner, a reason, and an expiry limit for every quarantined test.
 18. Streaming load runs concurrent local streams and records first token timing plus total timing.
