@@ -15,7 +15,7 @@ An open-source, production-grade retrieval-augmented generation (RAG) engine bui
 
 It combines **table-aware PyMuPDF ingestion**, **SHA-256 isolated hybrid retrieval (BM25 + ChromaDB)**, **query-adaptive dynamic weighting**, **FlashRank cross-encoder reranking**, **multi-layered security guardrails**, and **Groq / Ollama streaming** via both a **Streamlit Web UI** and a **FastAPI REST / SSE API**.
 
-![Advanced Production Hybrid RAG Engine Overview and Benchmark](docs/assets/social-preview.png)
+![Advanced Production Hybrid RAG Engine banner highlighting page citations, SHA-256 isolated indexing, prompt guardrails, SSE and Prometheus telemetry, and public benchmark Recall@4 from 60.0% Dense-Only to 80.0% Adaptive Hybrid plus FlashRank](docs/assets/social-preview.png)
 
 ---
 
@@ -241,7 +241,7 @@ Instead of evaluating only on toy 1-page samples, `src/evaluate.py --suite publi
 | Static Hybrid (BM25 + Dense, 0.5 / 0.5) | 75.00% | 45.00% | 0.5292 | 5 / 20 | 18.63 ms |
 | **Adaptive Hybrid + FlashRank Fusion** | **80.00%** | **55.00%** | **0.6250** | **4 / 20** | 70.41 ms |
 
-![Public Multi-Corpus Retrieval Benchmark](docs/assets/public_benchmark.svg)
+![Bar chart comparing public multi-corpus retrieval benchmark at top-4: Adaptive Hybrid plus FlashRank achieves 80.00% Evidence Recall@4 versus 75.00% for Static Hybrid and BM25-Only and 60.00% for Dense-Only](docs/assets/public_benchmark.svg)
 
 **Key Takeaways & Honest Error Analysis:**
 - **Dense-Only** (`all-MiniLM-L6-v2`) struggles on exact HTTP section IDs (`15.4.9`, `13.2.2`), status codes (`308`), and dense paper table numbers, missing **8/20** queries.
@@ -336,7 +336,7 @@ Read the architecture & reproducible retrieval notes in [`docs/blog_hybrid_rag_b
 
 Thanks to everyone who has contributed code, benchmarks, security hardening, and documentation to **Advanced Production Hybrid RAG Engine**:
 
-[![Contributors](https://contrib.rocks/image?repo=ShashankS1011/advanced-hybrid-rag)](https://github.com/ShashankS1011/advanced-hybrid-rag/graphs/contributors)
+[![Grid of repository contributor avatars](https://contrib.rocks/image?repo=ShashankS1011/advanced-hybrid-rag)](https://github.com/ShashankS1011/advanced-hybrid-rag/graphs/contributors)
 
 ---
 
