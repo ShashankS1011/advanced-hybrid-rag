@@ -13,6 +13,7 @@ jobs:
   stale-assignments:
     name: Check Inactive Issue Assignments
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Nudge or release stale assigned issues
