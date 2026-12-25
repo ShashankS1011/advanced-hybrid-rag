@@ -110,3 +110,8 @@ ignore = ["E501"]
 [tool.ruff.lint.per-file-ignores]
 "app.py" = ["E402"]
 "hybrid_rag/streamlit_app.py" = ["E402"]
+
+[tool.mutmut]
+paths_to_mutate = ["quality/"]
+tests_dir = ["tests/"]
+runner = "python -m pytest tests/test_quality_batch1.py tests/test_quality_batch2.py tests/test_quality_batch3.py tests/test_quality_batch4.py tests/test_quality_batch5.py -q"
