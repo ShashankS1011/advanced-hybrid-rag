@@ -143,3 +143,47 @@ def test_mcp_server_query_documents_top_n_bounds(monkeypatch):
         )
         assert res["result"]["isError"] is True
         assert "top_n" in res["result"]["content"][0]["text"]
+
+
+def test_mcp_list_documents_exposes_safe_retrieval_config(monkeypatch):
+    pipe = _make_mock_pipeline()
+    server = HybridRAGMCPServer(pipeline=pipe)
+
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "openai_compatible")
+    monkeypatch.setattr(settings, "VECTOR_BACKEND", "chroma")
+    monkeypatch.setattr(settings, "RERANKER_BACKEND", "none")
+    monkeypatch.setattr(settings, "RERANK_TOP_N", 7)
+
+    # These values must never be included in the MCP metadata response.
+    secrets = (
+        "gsk_do_not_expose",
+        "llm_key_do_not_expose",
+        "auth_token_do_not_expose",
+        "https://user:password@example.com/v1",
+    )
+    monkeypatch.setattr(settings, "GROQ_API_KEY", secrets[0])
+    monkeypatch.setattr(settings, "LLM_API_KEY", secrets[1])
+    monkeypatch.setattr(settings, "API_AUTH_TOKEN", secrets[2])
+    monkeypatch.setattr(settings, "LLM_BASE_URL", secrets[3])
+
+    response = server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 99,
+            "method": "tools/call",
+            "params": {"name": "list_documents", "arguments": {}},
+        }
+    )
+    payload = response["result"]["structuredContent"]
+
+    assert payload["documents"] == ["financial_report.pdf"]
+    assert payload["pages"] == 2
+    assert payload["chunks"] == 4
+    assert payload["provider"] == "openai_compatible"
+    assert payload["vector_backend"] == "chroma"
+    assert payload["reranker_backend"] == "none"
+    assert payload["rerank_top_n"] == 7
+
+    serialized_response = json.dumps(response)
+    for secret in secrets:
+        assert secret not in serialized_response
