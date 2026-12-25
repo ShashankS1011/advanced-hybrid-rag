@@ -675,4 +675,3 @@ def test_active_model_name_trims_configured_spaces(monkeypatch):
     assert Settings().active_model_name == "llama-3.1 8b"
     monkeypatch.setenv("LLM_MODEL", "   ")
     assert Settings().active_model_name == "groq-model"
-
