@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-AUTH_LOCATION = "https://share.streamlit.io/-/auth/app?redirect_uri=https%3A%2F%2Fexample.streamlit.app%2F_stcore%2Fhealth"
+AUTH_LOCATION = "https://share.streamlit.io/-/auth/app?redirect_uri=https%3A%2F%2Fexample.streamlit.app"
 
 
 def load_probe():
