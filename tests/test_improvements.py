@@ -680,7 +680,12 @@ def test_active_model_name_trims_configured_spaces(monkeypatch):
 def test_settings_defaults_when_optional_env_absent(monkeypatch):
     from src.config import Settings
 
-    for name in ("LLM_PROVIDER", "LLM_MODEL", "GROQ_MODEL", "GROQ_API_KEY", "OPENAI_API_KEY", "OLLAMA_MODEL"):
+    for name in (
+        "GROQ_API_KEY",
+        "LLM_PROVIDER",
+        "LLM_MODEL",
+        "GROQ_MODEL",
+    ):
         monkeypatch.delenv(name, raising=False)
     settings = Settings()
     assert settings.LLM_PROVIDER == "groq"
