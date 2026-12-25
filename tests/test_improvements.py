@@ -675,3 +675,16 @@ def test_active_model_name_trims_configured_spaces(monkeypatch):
     assert Settings().active_model_name == "llama-3.1 8b"
     monkeypatch.setenv("LLM_MODEL", "   ")
     assert Settings().active_model_name == "groq-model"
+
+
+def test_settings_defaults_when_optional_env_absent(monkeypatch):
+    from src.config import Settings
+
+    for name in ("LLM_PROVIDER", "LLM_MODEL", "GROQ_MODEL", "GROQ_API_KEY", "OPENAI_API_KEY", "OLLAMA_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    settings = Settings(_env_file=None)
+    assert settings.LLM_PROVIDER == "groq"
+    assert settings.active_model_name == settings.GROQ_MODEL.strip()
+    assert settings.active_model_name
+    assert settings.GROQ_API_KEY == ""
+    assert settings.OPENAI_API_KEY == ""
