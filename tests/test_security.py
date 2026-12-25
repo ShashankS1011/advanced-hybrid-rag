@@ -252,3 +252,12 @@ def test_normal_unicode_query_still_passes(normal_query):
 
 def test_only_invisible_characters_fails_as_empty():
     assert check_prompt_security("\u200b\u200c\u200d\ufeff").is_safe is False
+
+
+def test_unsupported_upload_type_message_names_supported_formats():
+    with pytest.raises(ValueError) as excinfo:
+        sanitize_upload_filename("malware.exe", SUPPORTED_UPLOAD_EXTENSIONS)
+    message = str(excinfo.value)
+    assert ".exe" in message
+    assert "Supported formats" in message
+    assert ".pdf" in message
