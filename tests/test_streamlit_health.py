@@ -13,7 +13,8 @@ AUTH_LOCATION = "https://share.streamlit.io/-/auth/app?redirect_uri=https%3A%2F%
 
 
 def load_probe():
-    spec = importlib.util.spec_from_file_location("check_streamlit_health", ROOT / "scripts" / "check_streamlit_health.py")
+    path = ROOT / "scripts" / "check_streamlit_health.py"
+    spec = importlib.util.spec_from_file_location("check_streamlit_health", path)
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
