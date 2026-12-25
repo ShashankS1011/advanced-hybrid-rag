@@ -8,17 +8,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-AUTH_LOCATION = (
-    "https://share.streamlit.io/-/auth/app?redirect_uri="
-    "https%3A%2F%2Fexample.streamlit.app%2F_stcore%2Fhealth"
-)
+AUTH_LOCATION = "https://share.streamlit.io/-/auth/app?redirect_uri=https%3A%2F%2Fexample.streamlit.app%2F_stcore%2Fhealth"
 
 
 def load_probe():
-    spec = importlib.util.spec_from_file_location(
-        "check_streamlit_health",
-        ROOT / "scripts" / "check_streamlit_health.py",
-    )
+    spec = importlib.util.spec_from_file_location("check_streamlit_health", ROOT / "scripts" / "check_streamlit_health.py")
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -57,12 +51,7 @@ def test_other_responses_fail(status, body, location):
 
 def test_main_succeeds_with_a_warning_for_a_private_app(monkeypatch, capsys):
     monkeypatch.setattr(
-        probe,
-        "probe_once",
-        lambda url, timeout=30.0: probe.ProbeOutcome(
-            probe.ProbeResult.PRIVATE,
-            "app is private",
-        ),
+        probe, "probe_once", lambda url, timeout=30.0: probe.ProbeOutcome(probe.ProbeResult.PRIVATE, "app is private")
     )
     assert probe.main(["https://example.streamlit.app", "--delay", "0"]) == 0
     output = capsys.readouterr().out
@@ -78,8 +67,6 @@ def test_main_fails_after_the_configured_attempts(monkeypatch):
         return probe.ProbeOutcome(probe.ProbeResult.FAILED, "boom")
 
     monkeypatch.setattr(probe, "probe_once", failing_probe)
-    result = probe.main(
-        ["https://example.streamlit.app/", "--attempts", "2", "--delay", "0"]
-    )
+    result = probe.main(["https://example.streamlit.app/", "--attempts", "2", "--delay", "0"])
     assert result == 1
     assert calls == ["https://example.streamlit.app/_stcore/health"] * 2
