@@ -291,6 +291,8 @@ python -m src.evaluate --pdf data/financial_report.pdf --output evaluation_repor
 python -m src.evaluate --pdf data/financial_report.pdf --questions custom_qa.json --output evaluation_report.json
 ```
 
+If answer generation fails, the command exits with a nonzero status and leaves any existing reports unchanged. Use `--compare` to evaluate retrieval without an LLM. The benchmark workflow runs this comparison when `GROQ_API_KEY` is unset.
+
 Read the architecture & reproducible retrieval notes in [`docs/blog_hybrid_rag_benchmark.md`](docs/blog_hybrid_rag_benchmark.md).
 
 ---

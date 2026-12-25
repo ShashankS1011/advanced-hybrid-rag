@@ -332,7 +332,7 @@ def evaluate_rag_pipeline(
     use_ragas: bool = False,
     check_faithfulness: bool = True,
 ) -> EvaluationReport:
-    """Evaluates the RAG pipeline using ground-truth test cases."""
+    """Evaluate generated answers against references, propagating generation errors."""
     samples: list[EvaluationSample] = []
     citation_scores = []
     overlap_scores = []
@@ -346,14 +346,7 @@ def evaluate_rag_pipeline(
         retrieved_docs = pipeline.retrieve_chunks(question)
         contexts = [doc.page_content for doc in retrieved_docs]
 
-        # Collect citations and generation (handles offline / mock keys gracefully)
-        try:
-            stream_chunks = list(pipeline.stream_answer(question, retrieved_docs))
-            predicted = "".join(stream_chunks)
-        except Exception as exc:
-            logger.warning("LLM generation skipped in evaluation: %s", exc)
-            first_page = retrieved_docs[0].metadata.get("page_number", 1) if retrieved_docs else 1
-            predicted = f"Extracted answer from document [Page {first_page}]: {ground_truth}"
+        predicted = "".join(pipeline.stream_answer(question, retrieved_docs))
 
         cited_pages = [int(p) for p in re.findall(r"\[Page\s+(\d+)\]", predicted, re.IGNORECASE)]
         cit_score = compute_citation_score(predicted, [pipeline._format_docs(retrieved_docs)])
