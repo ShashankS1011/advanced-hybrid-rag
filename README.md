@@ -59,6 +59,43 @@ flowchart TD
     LLM --> Response
 ```
 
+### Query Lifecycle
+
+```mermaid
+sequenceDiagram
+    participant Client as Client (UI / CLI / SDK)
+    participant API as FastAPI (/stream)
+    participant Pipeline as RAGPipeline
+    participant Retriever as Hybrid Retriever + FlashRank
+    participant LLM as Groq / Ollama / OpenAI-Compatible
+
+    Client->>API: POST /stream (question, chat_history, doc_id)
+    API->>API: verify_api_auth, enforce_rate_limit, QueryRequest security check
+    API->>Pipeline: get_cached_answer(question, chat_history)
+    alt Cache Hit (and no source_files filter)
+        Pipeline-->>API: cached answer + sources
+        API->>Pipeline: verify_answer_citations(answer, sources)
+        API-->>Client: SSE token + sources + citation_verification + [DONE]
+    else Cache Miss
+        API->>Pipeline: retrieve_chunks(question, chat_history, doc_filter)
+        Pipeline->>Pipeline: condense_query (if history) and decompose_query
+        Pipeline->>Retriever: apply_query_retrieval_settings + invoke (BM25 + ChromaDB)
+        Retriever-->>Pipeline: FlashRank reranked & score-filtered chunks
+        API->>Pipeline: astream_answer(question, retrieved_docs, chat_history)
+        Pipeline->>Pipeline: _format_docs + QA_SYSTEM_PROMPT
+        Pipeline->>LLM: stream prompt
+        loop Token Stream
+            LLM-->>Pipeline: token chunk
+            Pipeline-->>API: yield token
+            API-->>Client: SSE {"token": ...}
+        end
+        API->>Pipeline: store_cached_answer + verify_answer_citations
+        API-->>Client: SSE sources, retrieval_meta, citation_verification, [DONE]
+    end
+```
+
+A submitted query first passes API authentication, rate-limiting, and prompt-injection validation in `src/api.py`, then checks `RAGPipeline.get_cached_answer` for an instant semantic-cache hit. On a cache miss, `RAGPipeline.retrieve_chunks` condenses conversational history and decomposes compound questions before `src/retriever.py` runs adaptive-weight BM25 + ChromaDB retrieval, FlashRank cross-encoder reranking, and score-threshold filtering. Finally, `RAGPipeline.astream_answer` sanitizes and formats the retrieved chunks into `QA_SYSTEM_PROMPT`, streams tokens from the configured LLM provider over Server-Sent Events, caches the result, and appends `verify_answer_citations` provenance metadata before `[DONE]`.
+
 ---
 
 ## Core Capabilities
