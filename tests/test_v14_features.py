@@ -445,6 +445,114 @@ def test_hybrid_rag_http_client_sync_and_async():
     asyncio.run(_run_async())
 
 
+
+def _mock_query_pipeline(monkeypatch, docs):
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    pipeline = MagicMock()
+    pipeline.retrieve_chunks.return_value = docs
+    pipeline.stream_answer.return_value = iter(["Answer ", "[1]"])
+    seen = {}
+
+    def fake_pipeline(documents):
+        seen["documents"] = documents
+        return pipeline
+
+    monkeypatch.setattr("src.pipeline.RAGPipeline", fake_pipeline)
+    monkeypatch.setattr(
+        "src.pipeline.verify_answer_citations",
+        lambda answer, chunks: {"verified": True, "answer": answer},
+    )
+    doc = SimpleNamespace(
+        page_content="Policy text",
+        metadata={"source_file": "a.pdf", "page_number": 2},
+        relevance_score=0.91,
+    )
+    return pipeline, seen, doc
+
+
+def test_cli_query_filter_file_json(monkeypatch, capsys):
+    import json
+    import os
+
+    from hybrid_rag import cli
+
+    pipeline, seen, doc = _mock_query_pipeline(monkeypatch, [])
+    pipeline.retrieve_chunks.return_value = [doc]
+    rc = cli.main(
+        [
+            "query",
+            "docs/a.pdf",
+            "-q",
+            "What?",
+            "--filter-file",
+            "a.pdf",
+            "--filter-file",
+            "b.pdf",
+            "--json",
+        ]
+    )
+    assert rc == 0
+    assert seen["documents"] == [os.path.abspath("docs/a.pdf")]
+    pipeline.retrieve_chunks.assert_called_once_with(
+        "What?", doc_filter=["a.pdf", "b.pdf"]
+    )
+    pipeline.stream_answer.assert_called_once_with("What?", [doc])
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["answer"] == "Answer [1]"
+    assert payload["sources"] == [
+        {
+            "source_file": "a.pdf",
+            "page_number": 2,
+            "relevance_score": 0.91,
+            "content": "Policy text",
+        }
+    ]
+    assert payload["citation_verification"]["verified"] is True
+
+
+def test_cli_query_filter_file_empty_json(monkeypatch, capsys):
+    import json
+
+    from hybrid_rag import cli
+
+    pipeline, _seen, _doc = _mock_query_pipeline(monkeypatch, [])
+    rc = cli.main(
+        ["query", "a.pdf", "-q", "What?", "--filter-file", "a.pdf", "--json"]
+    )
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["sources"] == []
+    assert "couldn't find" in payload["answer"]
+    pipeline.stream_answer.assert_not_called()
+
+
+def test_cli_query_filter_file_text_sources(monkeypatch, capsys):
+    from hybrid_rag import cli
+
+    pipeline, _seen, doc = _mock_query_pipeline(monkeypatch, [])
+    pipeline.retrieve_chunks.return_value = [doc]
+    rc = cli.main(
+        ["query", "a.pdf", "-q", "What?", "--filter-file", "a.pdf"]
+    )
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "Answer [1]" in out
+    assert "- a.pdf (page 2)" in out
+
+
+def test_cli_query_parser_filter_file_defaults():
+    from hybrid_rag import cli
+
+    parser = cli.build_parser()
+    args = parser.parse_args(["query", "a.pdf", "-q", "What?"])
+    assert not args.filter_files
+    assert args.json is False
+    args = parser.parse_args(
+        ["query", "a.pdf", "-q", "What?", "--filter-file", "a.pdf"]
+    )
+    assert args.filter_files == ["a.pdf"]
 @pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "abc"])
 def test_cli_query_rejects_invalid_timeout(value, capsys):
     with pytest.raises(SystemExit) as exc:
@@ -665,3 +773,4 @@ def test_openai_compatible_headers_add_authorization_only_with_api_key():
 
     assert "Authorization" not in without_key._headers()
     assert with_key._headers()["Authorization"] == "Bearer test-key"
+
