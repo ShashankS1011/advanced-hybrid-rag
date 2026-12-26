@@ -13,8 +13,11 @@ import math
 import re
 import time
 from collections import Counter, defaultdict
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from typing import Any
+
+Record = dict[str, Any]
 
 IMPROVEMENTS = (
     "adaptive fusion",
@@ -67,11 +70,11 @@ def _digest(text: str) -> str:
 
 # 1. Adaptive fusion
 def adaptive_fusion(
-    rankings: dict[str, list[Any]],
+    rankings: dict[str, list[object]],
     weights: dict[str, float] | None = None,
     feedback: dict[str, float] | None = None,
     k: int = 60,
-) -> list[tuple[Any, float]]:
+) -> list[tuple[object, float]]:
     """Fuse ranked id lists with reciprocal rank fusion.
 
     Feedback maps a ranker name to a success rate between zero and one.
@@ -108,18 +111,18 @@ def late_interaction_score(query_vectors: list[list[float]], document_vectors: l
 
 def rank_late_interaction(
     query_vectors: list[list[float]],
-    documents: dict[Any, list[list[float]]],
-) -> list[tuple[Any, float]]:
+    documents: dict[object, list[list[float]]],
+) -> list[tuple[object, float]]:
     scored = [(doc_id, late_interaction_score(query_vectors, vectors)) for doc_id, vectors in documents.items()]
     return sorted(scored, key=lambda pair: (-pair[1], str(pair[0])))
 
 
 # 3. Time and version aware retrieval
 def filter_by_time_and_version(
-    items: list[dict[str, Any]],
+    items: list[Record],
     as_of: str | None = None,
     version: str | None = None,
-) -> list[dict[str, Any]]:
+) -> list[Record]:
     """Keep items valid at a moment, optionally pinned to a version.
 
     Dates compare as ISO strings, so callers pass values such as
@@ -140,7 +143,7 @@ def filter_by_time_and_version(
     return kept
 
 
-def latest_version(items: list[dict[str, Any]], key: str = "document_id") -> list[dict[str, Any]]:
+def latest_version(items: list[Record], key: str = "document_id") -> list[Record]:
     best = {}
     for item in items:
         current = best.get(item[key])
@@ -151,7 +154,7 @@ def latest_version(items: list[dict[str, Any]], key: str = "document_id") -> lis
 
 
 # 4. Live sync and deletion
-def plan_live_sync(current: dict[Any, str], incoming: dict[Any, str]) -> dict[str, list[Any]]:
+def plan_live_sync(current: dict[object, str], incoming: dict[object, str]) -> dict[str, list[object]]:
     """Diff two id to hash maps into a sync plan."""
     current_ids, incoming_ids = set(current), set(incoming)
     shared = current_ids & incoming_ids
@@ -163,14 +166,14 @@ def plan_live_sync(current: dict[Any, str], incoming: dict[Any, str]) -> dict[st
     }
 
 
-def apply_deletions(chunks: list[dict[str, Any]], deleted_ids: list[Any]) -> list[dict[str, Any]]:
+def apply_deletions(chunks: list[Record], deleted_ids: list[object]) -> list[Record]:
     """Drop chunks whose document was deleted at the source."""
     deleted = set(deleted_ids)
     return [c for c in chunks if c.get("document_id") not in deleted]
 
 
 # 5. Tables and figures
-def extract_tables_and_figures(text: str) -> dict[str, Any]:
+def extract_tables_and_figures(text: str) -> Record:
     """Pull markdown tables and figure references out of a document."""
     tables, rows = [], []
     for line in text.splitlines():
@@ -204,7 +207,7 @@ def table_to_text(table: list[list[str]]) -> str:
 
 
 # 6. Canonical duplicates
-def canonical_duplicates(documents: list[dict[str, Any]], threshold: float = 0.9) -> dict[str, Any]:
+def canonical_duplicates(documents: list[Record], threshold: float = 0.9) -> Record:
     """Group exact and near duplicates behind one canonical copy."""
     groups, canonical = [], {}
     for doc in documents:
@@ -230,10 +233,10 @@ def canonical_duplicates(documents: list[dict[str, Any]], threshold: float = 0.9
 
 # 7. Claim level citation repair
 def repair_claim_citations(
-    claims: list[dict[str, Any]],
-    sources: list[dict[str, Any]],
+    claims: list[Record],
+    sources: list[Record],
     minimum: float = 0.2,
-) -> list[dict[str, Any]]:
+) -> list[Record]:
     """Attach the best supporting source to claims that lack one."""
     by_id = {source["id"]: source for source in sources}
     repaired = []
@@ -259,7 +262,7 @@ def repair_claim_citations(
 
 
 # 8. Contradiction detection
-def find_contradictions(statements: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def find_contradictions(statements: list[Record]) -> list[Record]:
     """Flag statements about one subject that carry different values."""
     grouped = defaultdict(list)
     for statement in statements:
@@ -283,10 +286,10 @@ def has_negation_conflict(left: str, right: str) -> bool:
 # 9. Structured answers
 def structured_answer(
     summary: str,
-    evidence: list[dict[str, Any]],
+    evidence: list[Record],
     caveats: list[str] | None = None,
     confidence: float | None = None,
-) -> dict[str, Any]:
+) -> Record:
     """Build an answer payload with a stable shape for clients."""
     if not summary.strip():
         raise ValueError("summary must not be empty")
@@ -301,7 +304,7 @@ def structured_answer(
     }
 
 
-def validate_structured_answer(payload: dict[str, Any]) -> list[str]:
+def validate_structured_answer(payload: Record) -> list[str]:
     problems = []
     if not str(payload.get("summary", "")).strip():
         problems.append("missing summary")
@@ -312,7 +315,7 @@ def validate_structured_answer(payload: dict[str, Any]) -> list[str]:
 
 
 # 10. Evidence comparison
-def compare_evidence(left: list[dict[str, Any]], right: list[dict[str, Any]]) -> dict[str, Any]:
+def compare_evidence(left: list[Record], right: list[Record]) -> Record:
     """Compare two evidence sets by source id and wording."""
     left_ids = {item["source_id"] for item in left}
     right_ids = {item["source_id"] for item in right}
@@ -356,7 +359,7 @@ class SharedView:
         return hmac.compare_digest(self.token_hash, _digest(token))
 
 
-def collection_view(documents: list[dict[str, Any]], collection_id: str, query: str = "") -> list[dict[str, Any]]:
+def collection_view(documents: list[Record], collection_id: str, query: str = "") -> list[Record]:
     """Filter a collection and rank it for one shared view."""
     members = [d for d in documents if d.get("collection_id") == collection_id]
     if query:
@@ -392,7 +395,7 @@ class ConversationTree:
 
 
 # 13. OpenAI compatible endpoint payloads
-def handle_openai_chat_request(payload: dict[str, Any], answer_fn: Any) -> dict[str, Any]:
+def handle_openai_chat_request(payload: Record, answer_fn: Callable[[str], object]) -> Record:
     """Serve one chat completions style request through answer_fn.
 
     The transport stays with the web framework. This helper owns the
@@ -433,14 +436,14 @@ def handle_openai_chat_request(payload: dict[str, Any], answer_fn: Any) -> dict[
 class WebhookRegistry:
     hooks: list = field(default_factory=list)
 
-    def register(self, url: str, events: list[str], secret: str) -> dict[str, Any]:
+    def register(self, url: str, events: list[str], secret: str) -> Record:
         if not url.startswith("https://"):
             raise ValueError("webhook urls must use https")
         hook = {"url": url, "events": list(events), "secret": secret}
         self.hooks.append(hook)
         return hook
 
-    def deliveries(self, event: str, payload: Any) -> list[dict[str, Any]]:
+    def deliveries(self, event: str, payload: object) -> list[Record]:
         """Build signed deliveries. Sending stays with the caller."""
         body = json.dumps({"event": event, "data": payload}, sort_keys=True)
         ready = []
@@ -467,10 +470,10 @@ def verify_webhook(secret: str, body: str, signature: str) -> bool:
 
 # 15. Batch cost preview
 def estimate_batch_cost(
-    items: list[Any],
+    items: list[object],
     price_per_thousand: float = 0.0,
     budget: float | None = None,
-) -> dict[str, Any]:
+) -> Record:
     """Preview token volume and spend before a batch job starts."""
     per_item = []
     for item in items:
@@ -490,10 +493,10 @@ def estimate_batch_cost(
 
 # 16. Chunk level access control
 def filter_chunks_by_access(
-    chunks: list[dict[str, Any]],
+    chunks: list[Record],
     user_id: str | None = None,
     roles: list[str] | None = None,
-) -> list[dict[str, Any]]:
+) -> list[Record]:
     """Keep only chunks the reader may see.
 
     A chunk with no access block is public. Otherwise the reader needs
@@ -523,7 +526,7 @@ _SENSITIVE = {
 }
 
 
-def quarantine_sensitive(chunks: list[dict[str, Any]]) -> dict[str, Any]:
+def quarantine_sensitive(chunks: list[Record]) -> Record:
     """Hold back chunks that look sensitive, with the reason named."""
     clean, held = [], []
     for chunk in chunks:
@@ -547,7 +550,7 @@ def redact_sensitive(text: str) -> str:
 class AuditTrail:
     entries: list = field(default_factory=list)
 
-    def record(self, actor: str, action: str, detail: dict[str, Any] | None = None) -> dict[str, Any]:
+    def record(self, actor: str, action: str, detail: Record | None = None) -> Record:
         previous = self.entries[-1]["hash"] if self.entries else "genesis"
         entry = {
             "actor": actor,
@@ -612,7 +615,7 @@ def percentile(values: list[float], percent: float) -> float:
     return ordered[max(0, index)]
 
 
-def run_load_probe(call: Any, requests: list[Any]) -> dict[str, Any]:
+def run_load_probe(call: Callable[[object], object], requests: list[object]) -> Record:
     """Time a callable across requests and summarise the spread."""
     timings, failures = [], 0
     started = time.perf_counter()
@@ -639,7 +642,7 @@ def scale_plan(
     dimensions: int = 384,
     bytes_per_value: int = 4,
     shard_chunks: int = 250000,
-) -> dict[str, Any]:
+) -> Record:
     """Estimate vector memory and shard count before scaling up."""
     memory = chunks * dimensions * bytes_per_value
     return {
@@ -650,7 +653,7 @@ def scale_plan(
 
 
 # 21. Provider outage drills
-def provider_drill(providers: list[tuple[str, Any]], down: Any = ()) -> dict[str, Any]:
+def provider_drill(providers: list[tuple[str, Callable[[], bool]]], down: Collection[str] = ()) -> Record:
     """Walk the provider chain with some providers marked down.
 
     Providers are name and health check pairs. The drill reports the
@@ -682,7 +685,7 @@ class IndexSwitch:
     def stage(self, index_name: str) -> None:
         self.standby = index_name
 
-    def switch(self, validate: Any) -> str:
+    def switch(self, validate: Callable[[str], bool]) -> str:
         """Promote the staged index only after it passes checks."""
         if not self.standby:
             raise ValueError("no staged index to switch to")
@@ -740,7 +743,7 @@ def cloud_checklist() -> list[str]:
 
 
 # 24. Air gapped bundle
-def air_gapped_manifest(files: dict[str, str], images: Any = ()) -> dict[str, Any]:
+def air_gapped_manifest(files: dict[str, str], images: Collection[str] = ()) -> Record:
     """Checksum a bundle so an offline site can verify every piece."""
     entries = [
         {
@@ -758,7 +761,7 @@ def air_gapped_manifest(files: dict[str, str], images: Any = ()) -> dict[str, An
     }
 
 
-def verify_air_gapped_manifest(manifest: dict[str, Any], files: dict[str, str]) -> bool:
+def verify_air_gapped_manifest(manifest: Record, files: dict[str, str]) -> bool:
     for entry in manifest["files"]:
         content = files.get(entry["name"])
         if content is None or _digest(content) != entry["sha256"]:
@@ -770,8 +773,8 @@ def verify_air_gapped_manifest(manifest: dict[str, Any], files: dict[str, str]) 
 def migration_guide(
     from_version: str,
     to_version: str,
-    changes: list[dict[str, Any]],
-) -> dict[str, Any]:
+    changes: list[Record],
+) -> Record:
     """Turn a change list into ordered steps a reader can follow."""
     steps = [f"Back up the index and configuration on {from_version}."]
     breaking = []
@@ -799,7 +802,7 @@ _COOKBOOKS = {
 }
 
 
-def domain_cookbook(domain: str) -> dict[str, Any]:
+def domain_cookbook(domain: str) -> Record:
     if domain not in _COOKBOOKS:
         raise ValueError("unknown domain: " + domain)
     chunk_size, guidance = _COOKBOOKS[domain]
@@ -855,7 +858,7 @@ def architecture_record(number: int, title: str, context: str, decision: str, co
 class PluginRegistry:
     plugins: dict = field(default_factory=dict)
 
-    def register(self, name: str, version: str, hooks: dict[str, Any]) -> dict[str, Any]:
+    def register(self, name: str, version: str, hooks: Record) -> Record:
         if name in self.plugins:
             raise ValueError("plugin already registered: " + name)
         plugin = {"version": version, "hooks": dict(hooks), "enabled": True}
@@ -865,20 +868,20 @@ class PluginRegistry:
     def set_enabled(self, name: str, enabled: bool) -> None:
         self.plugins[name]["enabled"] = bool(enabled)
 
-    def run_hook(self, hook: str, value: Any) -> Any:
+    def run_hook(self, hook: str, value: object) -> object:
         """Pass a value through every enabled plugin hook in order."""
         for plugin in self.plugins.values():
             if plugin["enabled"] and hook in plugin["hooks"]:
                 value = plugin["hooks"][hook](value)
         return value
 
-    def catalogue(self) -> list[dict[str, Any]]:
+    def catalogue(self) -> list[Record]:
         items = sorted(self.plugins.items())
         return [{"name": name, "version": p["version"], "enabled": p["enabled"]} for name, p in items]
 
 
 # 29. Benchmark leaderboard
-def benchmark_leaderboard(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def benchmark_leaderboard(results: list[Record]) -> list[Record]:
     """Rank runs by quality first, then speed, then cost."""
     ranked = []
     for result in results:
@@ -893,7 +896,7 @@ def benchmark_leaderboard(results: list[dict[str, Any]]) -> list[dict[str, Any]]
     return ranked
 
 
-def leaderboard_markdown(results: list[dict[str, Any]]) -> str:
+def leaderboard_markdown(results: list[Record]) -> str:
     lines = ["| Rank | System | Score |", "| --- | --- | --- |"]
     for item in benchmark_leaderboard(results):
         lines.append(f"| {item['rank']} | {item['name']} | {item['score']} |")
@@ -910,7 +913,7 @@ _LADDER = [
 ]
 
 
-def contributor_ladder(merged_pull_requests: int) -> dict[str, Any]:
+def contributor_ladder(merged_pull_requests: int) -> Record:
     current = _LADDER[0]
     upcoming = None
     for rung in _LADDER:
@@ -926,7 +929,7 @@ def contributor_ladder(merged_pull_requests: int) -> dict[str, Any]:
     }
 
 
-def match_mentor(area: str, mentors: list[dict[str, Any]]) -> dict[str, Any] | None:
+def match_mentor(area: str, mentors: list[Record]) -> Record | None:
     """Pick the mentor with room who knows the requested area."""
     candidates = [m for m in mentors if area in m.get("areas", []) and m.get("capacity", 0) > 0]
     if not candidates:
