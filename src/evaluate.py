@@ -417,6 +417,22 @@ def evaluate_rag_pipeline(
     return report
 
 
+def _dcg(grades: list[int], k: int) -> float:
+    """Sums the discounted gain of the first k grades."""
+    total = 0.0
+    for rank, grade in enumerate(grades[:k], start=1):
+        total += (2**grade - 1) / math.log2(rank + 1)
+    return total
+
+
+def compute_ndcg(grades: list[int], ideal_grades: list[int], k: int) -> float:
+    """Returns nDCG@k for retrieved grades against the best possible ordering."""
+    ideal = _dcg(sorted(ideal_grades, reverse=True), k)
+    if ideal == 0:
+        return 0.0
+    return _dcg(grades, k) / ideal
+
+
 # Benchmark suites live in src/eval_suites.py and are re-exported above.
 
 
