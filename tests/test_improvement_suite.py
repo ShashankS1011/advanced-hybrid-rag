@@ -1,14 +1,8 @@
 """Tests for the thirty practical improvements."""
 
-import importlib.util
-from pathlib import Path
-
 import pytest
 
-_PATH = Path(__file__).resolve().parents[1] / "src" / "improvement_suite.py"
-_SPEC = importlib.util.spec_from_file_location("improvement_suite", _PATH)
-suite = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(suite)
+from src import improvement_suite as suite
 
 
 def test_catalogue_lists_thirty_improvements():
@@ -19,9 +13,7 @@ def test_catalogue_lists_thirty_improvements():
 def test_adaptive_fusion_rewards_trusted_rankers():
     rankings = {"dense": ["a", "b"], "sparse": ["b", "a"]}
     plain = suite.adaptive_fusion(rankings)
-    boosted = suite.adaptive_fusion(
-        rankings, feedback={"dense": 1.0, "sparse": 0.0}
-    )
+    boosted = suite.adaptive_fusion(rankings, feedback={"dense": 1.0, "sparse": 0.0})
     assert plain[0][1] == pytest.approx(plain[1][1])
     assert boosted[0][0] == "a"
 
@@ -29,20 +21,14 @@ def test_adaptive_fusion_rewards_trusted_rankers():
 def test_late_interaction_maxsim():
     query = [[1.0, 0.0], [0.0, 1.0]]
     assert suite.late_interaction_score(query, query) == pytest.approx(1.0)
-    ranked = suite.rank_late_interaction(
-        query, {"far": [[0.0, 0.0]], "near": query}
-    )
+    ranked = suite.rank_late_interaction(query, {"far": [[0.0, 0.0]], "near": query})
     assert ranked[0][0] == "near"
 
 
 def test_time_and_version_retrieval():
     items = [
         {"document_id": "d", "version": "1", "valid_to": "2026-01-01"},
-        {
-            "document_id": "d",
-            "version": "2",
-            "valid_from": "2026-01-01",
-        },
+        {"document_id": "d", "version": "2", "valid_from": "2026-01-01"},
     ]
     kept = suite.filter_by_time_and_version(items, as_of="2026-06-01")
     assert [item["version"] for item in kept] == ["2"]
@@ -52,9 +38,9 @@ def test_time_and_version_retrieval():
 
 
 def test_live_sync_and_deletion():
-    plan = suite.plan_live_sync(
-        {"a": "1", "b": "2", "c": "3"}, {"a": "1", "b": "9", "d": "4"}
-    )
+    current = {"a": "1", "b": "2", "c": "3"}
+    incoming = {"a": "1", "b": "9", "d": "4"}
+    plan = suite.plan_live_sync(current, incoming)
     assert plan["added"] == ["d"]
     assert plan["updated"] == ["b"]
     assert plan["deleted"] == ["c"]
@@ -63,11 +49,15 @@ def test_live_sync_and_deletion():
 
 
 def test_tables_and_figures():
-    text = (
-        "| City | Rain |\n| --- | --- |\n| Pune | 12 |\n\n"
-        "![chart](rain.png)\nFigure 1 Rainfall by city\n"
-    )
-    found = suite.extract_tables_and_figures(text)
+    lines = [
+        "| City | Rain |",
+        "| --- | --- |",
+        "| Pune | 12 |",
+        "",
+        "![chart](rain.png)",
+        "Figure 1 Rainfall by city",
+    ]
+    found = suite.extract_tables_and_figures("\n".join(lines))
     assert found["tables"][0][1] == ["Pune", "12"]
     assert found["figures"][0]["source"] == "rain.png"
     assert "City is Pune" in suite.table_to_text(found["tables"][0])
@@ -104,22 +94,18 @@ def test_contradictions():
     ]
     conflicts = suite.find_contradictions(statements)
     assert [item["subject"] for item in conflicts] == ["price"]
-    assert suite.has_negation_conflict(
-        "the door is open today", "the door is not open today"
-    )
+    assert suite.has_negation_conflict("the door is open today", "the door is not open today")
 
 
 def test_structured_answers_and_evidence_comparison():
-    payload = suite.structured_answer(
-        "Rain fell.", [{"source_id": "s1", "quote": "rain"}], confidence=0.8
-    )
+    evidence = [{"source_id": "s1", "quote": "rain"}]
+    payload = suite.structured_answer("Rain fell.", evidence, confidence=0.8)
     assert suite.validate_structured_answer(payload) == []
     with pytest.raises(ValueError):
         suite.structured_answer(" ", [])
-    compared = suite.compare_evidence(
-        [{"source_id": "a"}, {"source_id": "b"}],
-        [{"source_id": "b"}, {"source_id": "c"}],
-    )
+    left = [{"source_id": "a"}, {"source_id": "b"}]
+    right = [{"source_id": "b"}, {"source_id": "c"}]
+    compared = suite.compare_evidence(left, right)
     assert compared["shared"] == ["b"]
     assert compared["agreement"] == pytest.approx(1 / 3, abs=0.001)
 
@@ -133,7 +119,8 @@ def test_collections_and_shared_views():
         {"id": "1", "collection_id": "col", "text": "rain in Pune"},
         {"id": "2", "collection_id": "other", "text": "rain"},
     ]
-    assert [d["id"] for d in suite.collection_view(docs, "col", "Pune")] == ["1"]
+    members = suite.collection_view(docs, "col", "Pune")
+    assert [doc["id"] for doc in members] == ["1"]
 
 
 def test_conversation_branching():
@@ -150,9 +137,8 @@ def test_openai_compatible_endpoint():
         "model": "hybrid-rag",
         "messages": [{"role": "user", "content": "Will it rain?"}],
     }
-    response = suite.handle_openai_chat_request(
-        payload, lambda question: {"answer": "Yes.", "citations": ["s1"]}
-    )
+    answer = lambda question: {"answer": "Yes.", "citations": ["s1"]}  # noqa: E731
+    response = suite.handle_openai_chat_request(payload, answer)
     assert response["object"] == "chat.completion"
     assert response["choices"][0]["message"]["content"] == "Yes."
     assert response["citations"] == ["s1"]
@@ -163,23 +149,19 @@ def test_openai_compatible_endpoint():
 def test_webhooks_are_signed():
     registry = suite.WebhookRegistry()
     registry.register("https://example.com/hook", ["indexed"], "shh")
-    deliveries = suite.WebhookRegistry.deliveries(registry, "indexed", {"id": 1})
+    deliveries = registry.deliveries("indexed", {"id": 1})
     assert len(deliveries) == 1
     delivery = deliveries[0]
-    assert suite.verify_webhook(
-        "shh", delivery["body"], delivery["headers"]["X-Signature"]
-    )
+    signature = delivery["headers"]["X-Signature"]
+    assert suite.verify_webhook("shh", delivery["body"], signature)
     assert registry.deliveries("other", {}) == []
     with pytest.raises(ValueError):
         registry.register("http://example.com", ["x"], "shh")
 
 
 def test_batch_cost_preview():
-    preview = suite.estimate_batch_cost(
-        ["x" * 4000, {"text": "y" * 4000}],
-        price_per_thousand=2.0,
-        budget=1.0,
-    )
+    items = ["x" * 4000, {"text": "y" * 4000}]
+    preview = suite.estimate_batch_cost(items, price_per_thousand=2.0, budget=1.0)
     assert preview["tokens"] == 2000
     assert preview["estimated_cost"] == pytest.approx(4.0)
     assert preview["within_budget"] is False
@@ -202,7 +184,7 @@ def test_sensitive_quarantine_and_redaction():
         {"id": "bad", "text": "mail me at person@example.com"},
     ]
     result = suite.quarantine_sensitive(chunks)
-    assert [c["id"] for c in result["clean"]] == ["ok"]
+    assert [chunk["id"] for chunk in result["clean"]] == ["ok"]
     assert result["quarantined"][0]["quarantine_reasons"] == ["email"]
     assert "example.com" not in suite.redact_sensitive(chunks[1]["text"])
 
@@ -219,18 +201,18 @@ def test_audit_trail_chain():
 def test_paraphrase_tests():
     variants = suite.paraphrase_variants("How do I find the cost?")
     assert len(variants) >= 3
-    same = suite.paraphrase_consistency(["rain fell", "rain fell"])
-    assert same == 1.0
+    assert suite.paraphrase_consistency(["rain fell", "rain fell"]) == 1.0
 
 
 def test_scale_and_load_tests():
     probe = suite.run_load_probe(lambda value: value * 2, [1, 2, 3])
     assert probe["requests"] == 3
     assert probe["failures"] == 0
-    failing = suite.run_load_probe(
-        lambda value: 1 / 0, [1]
-    )
-    assert failing["failures"] == 1
+
+    def boom(value):
+        raise RuntimeError("down")
+
+    assert suite.run_load_probe(boom, [1])["failures"] == 1
     plan = suite.scale_plan(500000)
     assert plan["shards"] == 2
     assert plan["vector_memory_mb"] > 0
@@ -267,12 +249,8 @@ def test_helm_cloud_and_air_gapped_bundle():
 
 
 def test_migration_cookbook_and_architecture_record():
-    guide = suite.migration_guide(
-        "1.0",
-        "2.0",
-        [{"title": "new index", "action": "Rebuild the index.",
-          "breaking": True}],
-    )
+    changes = [{"title": "new index", "action": "Rebuild the index.", "breaking": True}]
+    guide = suite.migration_guide("1.0", "2.0", changes)
     assert guide["breaking_changes"] == ["new index"]
     assert len(guide["steps"]) == 4
     book = suite.domain_cookbook("legal")
@@ -280,8 +258,11 @@ def test_migration_cookbook_and_architecture_record():
     with pytest.raises(ValueError):
         suite.domain_cookbook("unknown")
     record = suite.architecture_record(
-        1, "Use hybrid search", "Dense alone misses names.",
-        "Fuse both rankers.", "Ranking gets a little more complex.",
+        1,
+        "Use hybrid search",
+        "Dense alone misses names.",
+        "Fuse both rankers.",
+        "Ranking gets a little more complex.",
     )
     assert record.startswith("# 1. Use hybrid search")
 
@@ -293,7 +274,7 @@ def test_plugin_registry():
     assert registry.run_hook("clean", "rain") == "RAIN!"
     registry.set_enabled("bang", False)
     assert registry.run_hook("clean", "rain") == "RAIN"
-    assert [p["name"] for p in registry.catalogue()] == ["bang", "upper"]
+    assert [plugin["name"] for plugin in registry.catalogue()] == ["bang", "upper"]
 
 
 def test_benchmark_leaderboard():
