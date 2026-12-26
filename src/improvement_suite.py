@@ -144,19 +144,12 @@ def latest_version(items, key="document_id"):
 def plan_live_sync(current, incoming):
     """Diff two id to hash maps into a sync plan."""
     current_ids, incoming_ids = set(current), set(incoming)
+    shared = current_ids & incoming_ids
     return {
         "added": sorted(incoming_ids - current_ids),
-        "updated": sorted(
-            item_id
-            for item_id in current_ids & incoming_ids
-            if current[item_id] != incoming[item_id]
-        ),
+        "updated": sorted(i for i in shared if current[i] != incoming[i]),
         "deleted": sorted(current_ids - incoming_ids),
-        "unchanged": sorted(
-            item_id
-            for item_id in current_ids & incoming_ids
-            if current[item_id] == incoming[item_id]
-        ),
+        "unchanged": sorted(i for i in shared if current[i] == incoming[i]),
     }
 
 
@@ -182,10 +175,8 @@ def extract_tables_and_figures(text):
             rows = []
     if rows:
         tables.append(rows)
-    figures = [
-        {"alt": alt, "source": source}
-        for alt, source in re.findall(r"!\[([^\]]*)\]\(([^)]+)\)", text)
-    ]
+    found = re.findall(r"!\[([^\]]*)\]\(([^)]+)\)", text)
+    figures = [{"alt": alt, "source": source} for alt, source in found]
     captions = re.findall(r"(?im)^\s*(figure\s+\d+[^\n]*)$", text)
     return {"tables": tables, "figures": figures, "captions": captions}
 
@@ -221,10 +212,14 @@ def canonical_duplicates(documents, threshold=0.9):
         if not placed:
             groups.append([{**doc, "_normalised": text}])
             canonical[doc["id"]] = doc["id"]
-    clean = [
-        [{k: v for k, v in doc.items() if k != "_normalised"} for doc in group]
-        for group in groups
-    ]
+    clean = []
+    for group in groups:
+        clean.append(
+            [
+                {k: v for k, v in doc.items() if k != "_normalised"}
+                for doc in group
+            ],
+        )
     return {"groups": clean, "canonical": canonical}
 
 
@@ -249,7 +244,7 @@ def repair_claim_citations(claims, sources, minimum=0.2):
                 "citations": citations,
                 "supported": bool(citations) and supported,
                 "support_score": round(best_score, 4),
-            }
+            },
         )
     return repaired
 
@@ -283,12 +278,13 @@ def structured_answer(summary, evidence, caveats=None, confidence=None):
         raise ValueError("summary must not be empty")
     if confidence is not None and not 0.0 <= confidence <= 1.0:
         raise ValueError("confidence must sit between zero and one")
+    items = [
+        {"source_id": item["source_id"], "quote": item.get("quote", "")}
+        for item in evidence
+    ]
     return {
         "summary": summary.strip(),
-        "evidence": [
-            {"source_id": item["source_id"], "quote": item.get("quote", "")}
-            for item in evidence
-        ],
+        "evidence": items,
         "caveats": list(caveats or []),
         "confidence": confidence,
     }
@@ -405,7 +401,7 @@ def handle_openai_chat_request(payload, answer_fn):
                 "index": 0,
                 "message": {"role": "assistant", "content": answer},
                 "finish_reason": "stop",
-            }
+            },
         ],
         "citations": citations,
         "usage": {
@@ -434,24 +430,21 @@ class WebhookRegistry:
         for hook in self.hooks:
             if event not in hook["events"] and "*" not in hook["events"]:
                 continue
-            signature = hmac.new(
-                hook["secret"].encode(), body.encode(), hashlib.sha256
-            ).hexdigest()
+            key = hook["secret"].encode()
+            signature = hmac.new(key, body.encode(), hashlib.sha256).hexdigest()
             ready.append(
                 {
                     "url": hook["url"],
                     "body": body,
                     "headers": {"X-Signature": f"sha256={signature}"},
                     "retry_delays_seconds": [5, 30, 120, 600],
-                }
+                },
             )
         return ready
 
 
 def verify_webhook(secret, body, signature) -> bool:
-    expected = hmac.new(
-        secret.encode(), body.encode(), hashlib.sha256
-    ).hexdigest()
+    expected = hmac.new(secret.encode(), body.encode(), hashlib.sha256).hexdigest()
     return hmac.compare_digest(f"sha256={expected}", signature)
 
 
@@ -606,14 +599,13 @@ def run_load_probe(call, requests):
             failures += 1
         timings.append((time.perf_counter() - begin) * 1000)
     elapsed = time.perf_counter() - started
+    throughput = round(len(requests) / elapsed, 3) if elapsed else 0.0
     return {
         "requests": len(requests),
         "failures": failures,
         "p50_ms": round(percentile(timings, 50), 3),
         "p95_ms": round(percentile(timings, 95), 3),
-        "throughput_per_second": round(len(requests) / elapsed, 3)
-        if elapsed
-        else 0.0,
+        "throughput_per_second": throughput,
     }
 
 
@@ -643,9 +635,8 @@ def provider_drill(providers, down=()):
             healthy = bool(check())
         except Exception:
             healthy = False
-        steps.append(
-            {"provider": name, "status": "healthy" if healthy else "failing"}
-        )
+        status = "healthy" if healthy else "failing"
+        steps.append({"provider": name, "status": status})
         if healthy:
             return {"selected": name, "steps": steps, "recovered": True}
     return {"selected": None, "steps": steps, "recovered": False}
@@ -783,21 +774,36 @@ def domain_cookbook(domain):
 # 27. Architecture decision records
 def architecture_record(number, title, context, decision, consequences):
     """Render one decision record in a consistent shape."""
-    for label, value in (
+    fields = (
         ("title", title),
         ("context", context),
         ("decision", decision),
         ("consequences", consequences),
-    ):
+    )
+    for label, value in fields:
         if not str(value).strip():
             raise ValueError(label + " must not be empty")
-    return (
-        f"# {number}. {title}\n\n"
-        "## Status\n\nAccepted.\n\n"
-        f"## Context\n\n{context}\n\n"
-        f"## Decision\n\n{decision}\n\n"
-        f"## Consequences\n\n{consequences}\n"
-    )
+    parts = [
+        f"# {number}. {title}",
+        "",
+        "## Status",
+        "",
+        "Accepted.",
+        "",
+        "## Context",
+        "",
+        context,
+        "",
+        "## Decision",
+        "",
+        decision,
+        "",
+        "## Consequences",
+        "",
+        consequences,
+        "",
+    ]
+    return "\n".join(parts)
 
 
 # 28. Plugin registry
@@ -808,12 +814,9 @@ class PluginRegistry:
     def register(self, name, version, hooks):
         if name in self.plugins:
             raise ValueError("plugin already registered: " + name)
-        self.plugins[name] = {
-            "version": version,
-            "hooks": dict(hooks),
-            "enabled": True,
-        }
-        return self.plugins[name]
+        plugin = {"version": version, "hooks": dict(hooks), "enabled": True}
+        self.plugins[name] = plugin
+        return plugin
 
     def set_enabled(self, name, enabled):
         self.plugins[name]["enabled"] = bool(enabled)
@@ -826,9 +829,10 @@ class PluginRegistry:
         return value
 
     def catalogue(self):
+        items = sorted(self.plugins.items())
         return [
             {"name": name, "version": p["version"], "enabled": p["enabled"]}
-            for name, p in sorted(self.plugins.items())
+            for name, p in items
         ]
 
 
@@ -891,4 +895,3 @@ def match_mentor(area, mentors):
     if not candidates:
         return None
     return max(candidates, key=lambda mentor: mentor["capacity"])
-
