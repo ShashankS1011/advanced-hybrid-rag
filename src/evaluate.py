@@ -60,7 +60,7 @@ def format_markdown_table(report: dict[str, object]) -> str:
 
     top_k = report.get("top_k")
     suffix = str(top_k) if top_k is not None else "K"
-    columns = [column for column in _STRATEGY_COLUMNS if object(column[0] in row for row in results)]
+    columns = [column for column in _STRATEGY_COLUMNS if any(column[0] in row for row in results)]
     if not columns:
         return _format_report_summary(report)
 
@@ -446,7 +446,7 @@ def _score_retrieved_docs(
             expected_page is not None
             and doc_page == expected_page
             and norm_terms
-            and object(t in text_low for t in norm_terms)
+            and any(t in text_low for t in norm_terms)
         ):
             rr = 1.0 / rank
             break
