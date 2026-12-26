@@ -686,12 +686,33 @@ def _json_safe(value: object) -> object:
 BENCHMARK_SCHEMA_PATH = Path(__file__).resolve().parent / "schemas" / "benchmark_schema.json"
 
 
+def _validate_judgments(judgments: object, idx: int) -> list[dict[str, object]]:
+    """Checks that every judgment has non-empty terms and an integer grade from 0 to 3."""
+    error = ValueError(
+        f"Question entry at index {idx} has invalid 'relevance_judgments' "
+        "(expected a non-empty list of objects with 'terms' and a 'grade' from 0 to 3)."
+    )
+    if not isinstance(judgments, list) or not judgments:
+        raise error
+    cleaned: list[dict[str, object]] = []
+    for judgment in judgments:
+        if not isinstance(judgment, dict) or set(judgment) != {"terms", "grade"}:
+            raise error
+        terms, grade = judgment["terms"], judgment["grade"]
+        if not isinstance(terms, list) or not terms or not all(isinstance(t, str) and t.strip() for t in terms):
+            raise error
+        if type(grade) is not int or not 0 <= grade <= 3:
+            raise error
+        cleaned.append({"terms": [t.strip() for t in terms], "grade": grade})
+    return cleaned
+
+
 def validate_benchmark_dataset(payload: object) -> list[dict[str, object]]:
     """Validates an evaluation Q&A dataset against src/schemas/benchmark_schema.json constraints."""
     if not isinstance(payload, list) or not payload:
         raise ValueError("Questions file must contain a non-empty JSON array of Q&A objects.")
 
-    allowed_keys = {"question", "ground_truth", "expected_terms", "expected_page"}
+    allowed_keys = {"question", "ground_truth", "expected_terms", "expected_page", "relevance_judgments"}
     validated: list[dict[str, object]] = []
     for idx, item in enumerate(payload):
         if not isinstance(item, dict):
@@ -723,7 +744,8 @@ def validate_benchmark_dataset(payload: object) -> list[dict[str, object]]:
             if type(page) is not int or page < 1:
                 raise ValueError(f"Question entry at index {idx} has invalid 'expected_page' (expected integer >= 1).")
             normalized["expected_page"] = page
-
+        if "relevance_judgments" in item:
+            normalized["relevance_judgments"] = _validate_judgments(item["relevance_judgments"], idx)
         validated.append(normalized)
     return validated
 

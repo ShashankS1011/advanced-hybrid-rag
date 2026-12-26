@@ -469,3 +469,23 @@ BINARY_ITEM = {"question": "What were costs?", "expected_terms": ["$7.2", "28.5%
 def test_grade_chunk(item, text, page, expected):
     doc = Document(page_content=text, metadata={"page_number": page})
     assert _grade_chunk(doc, item) == expected
+
+
+def test_validate_dataset_keeps_relevance_judgments():
+    checked = validate_benchmark_dataset([GRADED_ITEM])
+    assert checked[0]["relevance_judgments"] == GRADED_ITEM["relevance_judgments"]
+
+
+@pytest.mark.parametrize(
+    "judgments",
+    [
+        pytest.param([], id="empty-list"),
+        pytest.param([{"terms": [], "grade": 1}], id="empty-terms"),
+        pytest.param([{"terms": ["x"], "grade": 4}], id="grade-too-high"),
+        pytest.param([{"terms": ["x"], "grade": True}], id="grade-not-integer"),
+        pytest.param([{"terms": ["x"]}], id="missing-grade"),
+    ],
+)
+def test_validate_dataset_rejects_bad_judgments(judgments):
+    with pytest.raises(ValueError, match="relevance_judgments"):
+        validate_benchmark_dataset([{"question": "Q?", "relevance_judgments": judgments}])
