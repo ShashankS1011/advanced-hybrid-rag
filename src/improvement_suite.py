@@ -107,7 +107,8 @@ def late_interaction_score(query_vectors: list[list[float]], document_vectors: l
 
 
 def rank_late_interaction(
-    query_vectors: list[list[float]], documents: dict[Any, list[list[float]]]
+    query_vectors: list[list[float]],
+    documents: dict[Any, list[list[float]]],
 ) -> list[tuple[Any, float]]:
     scored = [(doc_id, late_interaction_score(query_vectors, vectors)) for doc_id, vectors in documents.items()]
     return sorted(scored, key=lambda pair: (-pair[1], str(pair[0])))
@@ -115,7 +116,9 @@ def rank_late_interaction(
 
 # 3. Time and version aware retrieval
 def filter_by_time_and_version(
-    items: list[dict[str, Any]], as_of: str | None = None, version: str | None = None
+    items: list[dict[str, Any]],
+    as_of: str | None = None,
+    version: str | None = None,
 ) -> list[dict[str, Any]]:
     """Keep items valid at a moment, optionally pinned to a version.
 
@@ -227,7 +230,9 @@ def canonical_duplicates(documents: list[dict[str, Any]], threshold: float = 0.9
 
 # 7. Claim level citation repair
 def repair_claim_citations(
-    claims: list[dict[str, Any]], sources: list[dict[str, Any]], minimum: float = 0.2
+    claims: list[dict[str, Any]],
+    sources: list[dict[str, Any]],
+    minimum: float = 0.2,
 ) -> list[dict[str, Any]]:
     """Attach the best supporting source to claims that lack one."""
     by_id = {source["id"]: source for source in sources}
@@ -331,7 +336,11 @@ class SharedView:
 
     @classmethod
     def create(
-        cls, collection_id: str, token: str, permission: str = "view", ttl_seconds: float | None = None
+        cls,
+        collection_id: str,
+        token: str,
+        permission: str = "view",
+        ttl_seconds: float | None = None,
     ) -> SharedView:
         if permission not in {"view", "comment", "edit"}:
             raise ValueError("unknown permission")
@@ -347,9 +356,7 @@ class SharedView:
         return hmac.compare_digest(self.token_hash, _digest(token))
 
 
-def collection_view(
-    documents: list[dict[str, Any]], collection_id: str, query: str = ""
-) -> list[dict[str, Any]]:
+def collection_view(documents: list[dict[str, Any]], collection_id: str, query: str = "") -> list[dict[str, Any]]:
     """Filter a collection and rank it for one shared view."""
     members = [d for d in documents if d.get("collection_id") == collection_id]
     if query:
@@ -460,7 +467,9 @@ def verify_webhook(secret: str, body: str, signature: str) -> bool:
 
 # 15. Batch cost preview
 def estimate_batch_cost(
-    items: list[Any], price_per_thousand: float = 0.0, budget: float | None = None
+    items: list[Any],
+    price_per_thousand: float = 0.0,
+    budget: float | None = None,
 ) -> dict[str, Any]:
     """Preview token volume and spend before a batch job starts."""
     per_item = []
@@ -481,7 +490,9 @@ def estimate_batch_cost(
 
 # 16. Chunk level access control
 def filter_chunks_by_access(
-    chunks: list[dict[str, Any]], user_id: str | None = None, roles: list[str] | None = None
+    chunks: list[dict[str, Any]],
+    user_id: str | None = None,
+    roles: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Keep only chunks the reader may see.
 
@@ -624,7 +635,10 @@ def run_load_probe(call: Any, requests: list[Any]) -> dict[str, Any]:
 
 
 def scale_plan(
-    chunks: int, dimensions: int = 384, bytes_per_value: int = 4, shard_chunks: int = 250000
+    chunks: int,
+    dimensions: int = 384,
+    bytes_per_value: int = 4,
+    shard_chunks: int = 250000,
 ) -> dict[str, Any]:
     """Estimate vector memory and shard count before scaling up."""
     memory = chunks * dimensions * bytes_per_value
@@ -689,7 +703,11 @@ class IndexSwitch:
 
 # 23. Helm and cloud deployment values
 def helm_values(
-    image: str, tag: str = "latest", replicas: int = 2, cpu: str = "500m", memory: str = "1Gi"
+    image: str,
+    tag: str = "latest",
+    replicas: int = 2,
+    cpu: str = "500m",
+    memory: str = "1Gi",
 ) -> str:
     """Render the values a Helm chart needs for a small cloud deploy."""
     if replicas < 1:
@@ -746,7 +764,9 @@ def verify_air_gapped_manifest(manifest: dict[str, Any], files: dict[str, str]) 
 
 # 25. Migration guides
 def migration_guide(
-    from_version: str, to_version: str, changes: list[dict[str, Any]]
+    from_version: str,
+    to_version: str,
+    changes: list[dict[str, Any]],
 ) -> dict[str, Any]:
     """Turn a change list into ordered steps a reader can follow."""
     steps = [f"Back up the index and configuration on {from_version}."]
