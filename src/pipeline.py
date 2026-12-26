@@ -11,7 +11,6 @@ from collections.abc import AsyncGenerator, Generator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from time import monotonic, perf_counter
-from typing import Any
 
 os.environ["OMP_NUM_THREADS"] = "2"
 os.environ["MKL_NUM_THREADS"] = "2"
@@ -50,7 +49,7 @@ class QueryCache:
             settings.CACHE_SEMANTIC_THRESHOLD if semantic_threshold is None else semantic_threshold
         )
         self._lock = threading.RLock()
-        self._cache: OrderedDict[tuple[str, str], tuple[float, dict[str, Any]]] = OrderedDict()
+        self._cache: OrderedDict[tuple[str, str], tuple[float, dict[str, object]]] = OrderedDict()
         self.hits = 0
         self.misses = 0
 
@@ -67,7 +66,7 @@ class QueryCache:
         }
         return scope_suffix, numbers, tokens
 
-    def get(self, doc_id: str, query: str) -> dict[str, Any] | None:
+    def get(self, doc_id: str, query: str) -> dict[str, object] | None:
         normalized = self._normalize(query)
         key = (doc_id, normalized)
         now = monotonic()
@@ -114,7 +113,7 @@ class QueryCache:
             self.misses += 1
             return None
 
-    def set(self, doc_id: str, query: str, data: dict[str, Any]) -> None:
+    def set(self, doc_id: str, query: str, data: dict[str, object]) -> None:
         key = (doc_id, self._normalize(query))
         expires_at = (monotonic() + self.ttl_seconds) if self.ttl_seconds > 0.0 else 0.0
         with self._lock:
@@ -138,7 +137,7 @@ class QueryCache:
                 self._cache.pop(key, None)
             return len(stale_keys)
 
-    def stats(self) -> dict[str, Any]:
+    def stats(self) -> dict[str, object]:
         with self._lock:
             total = self.hits + self.misses
             return {
@@ -212,7 +211,7 @@ def decompose_query(query: str) -> list[str]:
     return [clean]
 
 
-def _find_best_evidence_span(claim_text: str, page_sources: Sequence[tuple[str, str]]) -> dict[str, Any] | None:
+def _find_best_evidence_span(claim_text: str, page_sources: Sequence[tuple[str, str]]) -> dict[str, object] | None:
     """Matches a cited claim sentence to the highest-overlap source sentence for provenance UI highlighting."""
     claim_tokens = {tok for tok in re.findall(r"[a-z0-9]+", claim_text.lower()) if len(tok) >= 3}
     if not claim_tokens:
@@ -238,7 +237,7 @@ def _find_best_evidence_span(claim_text: str, page_sources: Sequence[tuple[str, 
     return {"file": best_file, "quote": best_quote, "overlap_score": round(best_score, 4)}
 
 
-def verify_answer_citations(answer: str, sources: Sequence[Any]) -> dict[str, Any]:
+def verify_answer_citations(answer: str, sources: Sequence[object]) -> dict[str, object]:
     """Verifies that [Page X] citations correspond to retrieved sources and extracts quote spans."""
     cited_pages: list[int] = []
     for raw_page in re.findall(r"\[Page\s+(\d+)", answer or "", re.IGNORECASE):
@@ -273,7 +272,7 @@ def verify_answer_citations(answer: str, sources: Sequence[Any]) -> dict[str, An
     valid_pages = [p for p in cited_pages if p in available_pages]
     unverified_pages = [p for p in cited_pages if p not in available_pages]
 
-    evidence_spans: list[dict[str, Any]] = []
+    evidence_spans: list[dict[str, object]] = []
     for sent in [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", answer or "") if s.strip()]:
         sent_pages = [int(p) for p in re.findall(r"\[Page\s+(\d+)", sent, re.IGNORECASE)]
         if not sent_pages:
@@ -462,7 +461,7 @@ class RAGPipeline:
             api_key=api_key,
         )
 
-    def _get_active_llm(self) -> Any:
+    def _get_active_llm(self) -> object:
         if isinstance(self.llm, (ChatGroq, OpenAICompatibleChatModel)) and (
             getattr(self.llm, "temperature", None) != settings.TEMPERATURE
         ):
@@ -476,7 +475,7 @@ class RAGPipeline:
             f"|thr={settings.SCORE_THRESHOLD:.2f}"
         )
 
-    def get_cached_answer(self, user_query: str, chat_history: list[dict] | None = None) -> dict[str, Any] | None:
+    def get_cached_answer(self, user_query: str, chat_history: list[dict] | None = None) -> dict[str, object] | None:
         cache = getattr(self, "cache", self._shared_cache)
         doc_id = getattr(self, "doc_id", "default")
         if not (settings.ENABLE_QUERY_CACHE and not chat_history and cache is not None):
@@ -491,7 +490,7 @@ class RAGPipeline:
     def store_cached_answer(
         self,
         user_query: str,
-        res: dict[str, Any],
+        res: dict[str, object],
         chat_history: list[dict] | None = None,
     ) -> None:
         cache = getattr(self, "cache", self._shared_cache)
@@ -499,7 +498,7 @@ class RAGPipeline:
         if settings.ENABLE_QUERY_CACHE and not chat_history and cache is not None:
             cache.set(doc_id, self._cache_key(user_query), res)
 
-    def _format_docs(self, docs: list[Any]) -> str:
+    def _format_docs(self, docs: list[object]) -> str:
         formatted = []
         include_neighbors = bool(getattr(settings, "ENABLE_PARENT_CONTEXT", True))
         max_context_chars = max(500, int(getattr(settings, "MAX_CONTEXT_CHARS", 12000) or 12000))
@@ -553,7 +552,7 @@ class RAGPipeline:
             return user_query.strip()
 
     @staticmethod
-    def _filter_docs_by_scope(docs: Sequence[Any], doc_filter: Sequence[str] | None) -> list[Any]:
+    def _filter_docs_by_scope(docs: Sequence[object], doc_filter: Sequence[str] | None) -> list[object]:
         """Filters retrieved chunks to specified source filenames or doc_ids."""
         if not doc_filter:
             return list(docs)
@@ -561,7 +560,7 @@ class RAGPipeline:
         if not normalized_targets:
             return list(docs)
 
-        filtered: list[Any] = []
+        filtered: list[object] = []
         for doc in docs:
             meta = getattr(doc, "metadata", {}) or {}
             source_file = os.path.basename(str(meta.get("source_file", ""))).strip().lower()
@@ -575,7 +574,7 @@ class RAGPipeline:
         query: str,
         chat_history: list[dict] | None = None,
         doc_filter: Sequence[str] | None = None,
-    ) -> list[Any]:
+    ) -> list[object]:
         """Retrieve and rerank top matching chunks with metadata."""
         if not query or not str(query).strip():
             return []
@@ -601,7 +600,7 @@ class RAGPipeline:
                     per_subquery_hits.append(list(self.retriever.invoke(sub_q)))
 
             # Round-robin fuse hits across every sub-query so early clauses never starve later clauses
-            fused: list[Any] = []
+            fused: list[object] = []
             seen_sigs: set[str] = set()
             max_depth = max((len(hits) for hits in per_subquery_hits), default=0)
             for rank_idx in range(max_depth):
@@ -623,7 +622,7 @@ class RAGPipeline:
         threshold = float(getattr(settings, "SCORE_THRESHOLD", 0.0) or 0.0)
         filtered_out = 0
         if threshold > 0.0 and results:
-            kept: list[Any] = []
+            kept: list[object] = []
             for doc in results:
                 score = getattr(doc, "relevance_score", None)
                 if score is None and isinstance(getattr(doc, "metadata", None), dict):
@@ -660,7 +659,7 @@ class RAGPipeline:
         query: str,
         chat_history: list[dict] | None = None,
         doc_filter: Sequence[str] | None = None,
-    ) -> list[Any]:
+    ) -> list[object]:
         """Async wrapper around retrieve_chunks for non-blocking FastAPI execution."""
         if doc_filter:
             return await asyncio.to_thread(self.retrieve_chunks, query, chat_history, doc_filter)
@@ -702,7 +701,7 @@ class RAGPipeline:
         user_query: str,
         chat_history: list[dict] | None = None,
         doc_filter: Sequence[str] | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Synchronous end-to-end generation returning answer text and source metadata.
 
         ``doc_filter`` restricts retrieval to the named source files or doc_ids,
@@ -788,7 +787,7 @@ class RAGPipeline:
                 return
 
         loop = asyncio.get_running_loop()
-        queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+        queue: asyncio.Queue[tuple[str, object]] = asyncio.Queue()
 
         def _producer() -> None:
             try:
@@ -814,10 +813,10 @@ class RAGPipeline:
     def compare_models(
         self,
         user_query: str,
-        targets: Sequence[dict[str, Any]],
+        targets: Sequence[dict[str, object]],
         chat_history: list[dict] | None = None,
         doc_filter: Sequence[str] | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Runs shared hybrid retrieval once and compares generation across multiple model/provider targets."""
         retrieved_docs = self.retrieve_chunks(user_query, chat_history, doc_filter=doc_filter)
         sources = [
@@ -831,7 +830,7 @@ class RAGPipeline:
         ]
 
         formatted_context = self._format_docs(retrieved_docs) if retrieved_docs else ""
-        comparisons: list[dict[str, Any]] = []
+        comparisons: list[dict[str, object]] = []
         for target in targets:
             provider = str(target.get("provider", settings.LLM_PROVIDER) or settings.LLM_PROVIDER).strip().lower()
             model_name = target.get("model") or (
