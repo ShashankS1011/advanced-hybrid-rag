@@ -743,7 +743,11 @@ def cloud_checklist() -> list[str]:
 def air_gapped_manifest(files: dict[str, str], images: Any = ()) -> dict[str, Any]:
     """Checksum a bundle so an offline site can verify every piece."""
     entries = [
-        {"name": name, "sha256": _digest(content), "bytes": len(content)}
+        {
+            "name": name,
+            "sha256": _digest(content),
+            "bytes": len(content),
+        }
         for name, content in sorted(files.items())
     ]
     return {
