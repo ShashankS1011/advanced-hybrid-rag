@@ -163,6 +163,46 @@ def test_bm25_adapter_returns_empty_on_zero_match():
     assert results == []
 
 
+def test_bm25_tokenization_punctuation_numbers_and_versions():
+    # Plain punctuation is stripped to lowercase word tokens
+    assert BM25RetrieverAdapter._tokenize("Hello, world! (test)") == ["hello", "world", "test"]
+
+    # Decimals, currency metrics, and percentages preserve both metric/compound and base tokens
+    assert BM25RetrieverAdapter._tokenize("Margin grew 12.5% to $1.2m.") == [
+        "12.5%",
+        "$1.2m",
+        "12.5%",
+        "1.2m",
+        "margin",
+        "grew",
+        "12",
+        "5",
+        "to",
+        "1",
+        "2m",
+    ]
+
+    # Version strings and ISO dates retain compound tokens alongside split base tokens
+    version_text = "Release v1.4.4 on 2025-12-25."
+    expected_version_tokens = [
+        "v1.4.4",
+        "2025-12-25",
+        "release",
+        "v1",
+        "4",
+        "4",
+        "on",
+        "2025",
+        "12",
+        "25",
+    ]
+    assert BM25RetrieverAdapter._tokenize(version_text) == expected_version_tokens
+    assert BM25RetrieverAdapter._tokenize(version_text) == BM25RetrieverAdapter._tokenize(version_text.upper())
+
+    retriever = BM25RetrieverAdapter([Document(page_content=version_text)], k=1)
+    assert [doc.page_content for doc in retriever.invoke("v1.4.4")] == [version_text]
+
+
 def test_bm25_index_persists_as_json_and_reloads_identical_rankings(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "CHROMA_DB_DIR", str(tmp_path))
     monkeypatch.setattr(HybridRetrieverBuilder, "_get_or_create_embeddings", classmethod(lambda cls: object()))
