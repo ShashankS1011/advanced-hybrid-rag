@@ -416,6 +416,7 @@ def test_hybrid_rag_http_client_sync_and_async():
             return httpx.Response(200, json={"question": "Rev?", "answer": "$12.5M [Page 1].", "doc_id": "d1"})
         if request.url.path == "/stream":
             sse_body = 'data: {"token": "Hello "}\n\ndata: {"token": "world"}\n\ndata: [DONE]\n\n'
+            sse_body += 'data: {"token": "ignored"}\n\n'
             return httpx.Response(200, content=sse_body.encode("utf-8"), headers={"content-type": "text/event-stream"})
         return httpx.Response(404)
 
@@ -432,17 +433,38 @@ def test_hybrid_rag_http_client_sync_and_async():
         assert "".join(e["token"] for e in events) == "Hello world"
 
     async def _run_async():
-        async with AsyncHybridRAGClient(
-            base_url="http://testserver",
-            api_token="secret_tok",
-            client=httpx.AsyncClient(transport=transport),
-        ) as ac:
-            res = await ac.query("Rev?", doc_id="d1")
-            assert res["doc_id"] == "d1"
-            chunks = [ev["token"] async for ev in ac.stream("Hi?", doc_id="d1")]
-            assert "".join(chunks) == "Hello world"
+        async with httpx.AsyncClient(transport=transport) as external:
+            async with AsyncHybridRAGClient(
+                base_url="http://testserver",
+                api_token="secret_tok",
+                client=external,
+            ) as ac:
+                res = await ac.query("Rev?", doc_id="d1")
+                assert res["doc_id"] == "d1"
+                assert [ev async for ev in ac.stream("Hi?", doc_id="d1")] == [
+                    {"token": "Hello "},
+                    {"token": "world"},
+                ]
+            assert not external.is_closed
 
     asyncio.run(_run_async())
+
+
+def test_async_sdk_closes_its_own_client():
+    import asyncio
+    from unittest.mock import patch
+
+    from hybrid_rag import AsyncHybridRAGClient
+
+    async def run():
+        owned = httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"status": "ok"})))
+        with patch("hybrid_rag.client.httpx.AsyncClient", return_value=owned):
+            async with AsyncHybridRAGClient(base_url="http://testserver") as sdk:
+                assert await sdk.health() == {"status": "ok"}
+                assert not owned.is_closed
+            assert owned.is_closed
+
+    asyncio.run(run())
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "abc"])
