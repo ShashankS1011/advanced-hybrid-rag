@@ -334,3 +334,27 @@ def test_parallel_subquery_retrieval_and_semantic_cache_and_spans(mock_pipeline)
     assert verified["grounded"] is True
     assert verified["evidence_spans"][0]["page"] == 1
     assert "$12.5 Million" in verified["evidence_spans"][0]["quote"]
+
+
+def test_qa_prompt_assembly_with_empty_and_nonempty_sources(mock_pipeline):
+    from src.prompts import QA_SYSTEM_PROMPT
+
+    empty_context = mock_pipeline._format_docs([])
+    assert empty_context == ""
+
+    empty_prompt = QA_SYSTEM_PROMPT.format(context=empty_context, question="What was Q4 revenue?")
+    assert "I cannot find sufficient information in the document to answer this question." in empty_prompt
+    assert "<document_evidence>\n\n</document_evidence>" in empty_prompt
+    assert "Question: What was Q4 revenue?" in empty_prompt
+    assert "[Page " not in empty_prompt.split("<document_evidence>")[1]
+
+    docs = [
+        Document(
+            page_content="Q4 revenue reached $12.5M.",
+            metadata={"source_file": "report.pdf", "page_number": 2},
+        )
+    ]
+    populated_context = mock_pipeline._format_docs(docs)
+    populated_prompt = QA_SYSTEM_PROMPT.format(context=populated_context, question="What was Q4 revenue?")
+    assert "[Page 2 - report.pdf]" in populated_prompt
+    assert "Q4 revenue reached $12.5M." in populated_prompt
