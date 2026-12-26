@@ -28,6 +28,38 @@ def test_evaluate_empty_test_cases():
     assert report.context_coverage == 0.0
 
 
+def test_evaluate_propagates_generation_error_instead_of_scoring_reference():
+    pipe = MagicMock()
+    pipe.retrieve_chunks.return_value = [Document(page_content="Unrelated.", metadata={"page_number": 1})]
+    pipe._format_docs.return_value = "[Page 1 - report.pdf]\nUnrelated."
+    pipe.stream_answer.side_effect = TimeoutError("generation timed out")
+
+    with pytest.raises(TimeoutError, match="generation timed out"):
+        evaluate_rag_pipeline(pipe, [{"question": "What was revenue?", "ground_truth": "Revenue was $12.5M."}])
+
+
+def test_single_suite_interrupted_stream_does_not_publish_partial_report(tmp_path, monkeypatch):
+    def interrupted():
+        yield "Partial answer"
+        raise TimeoutError("stream interrupted")
+
+    pipe = MagicMock()
+    pipe.retrieve_chunks.return_value = [Document(page_content="First answer.", metadata={"page_number": 1})]
+    pipe._format_docs.return_value = "[Page 1 - report.pdf]\nFirst answer."
+    pipe.stream_answer.side_effect = [iter(["First answer [Page 1]."]), interrupted()]
+    monkeypatch.setattr("src.pipeline.RAGPipeline", lambda pdf: pipe)
+    output = tmp_path / "report.json"
+    output.write_text("{}", encoding="utf-8")
+    markdown = tmp_path / "report.md"
+    monkeypatch.setattr("sys.argv", ["src.evaluate", "--output", str(output), "--markdown", str(markdown)])
+
+    with pytest.raises(TimeoutError, match="stream interrupted"):
+        eval_main()
+
+    assert output.read_text(encoding="utf-8") == "{}"
+    assert not markdown.exists()
+
+
 def test_evaluate_handles_missing_ragas_gracefully(monkeypatch):
     import builtins
 
