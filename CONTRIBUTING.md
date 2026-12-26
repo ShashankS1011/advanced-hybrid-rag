@@ -31,6 +31,24 @@ New to the codebase? Read the [Start Here: Architecture Map & Contributor Roadma
 
 ---
 
+## Safe Handling of API Keys
+
+- **Where keys belong:** Store local credentials (`GROQ_API_KEY`, `LLM_API_KEY`, `API_AUTH_TOKEN`) only in your untracked `.env` file (copied from `.env.example`) or in shell environment variables. For offline local testing without an API key, set `LLM_PROVIDER=ollama`.
+- **Where keys must never go:** Never paste real key values into Python source files, tests, notebooks, documentation, `.env.example`, or pull request descriptions. Always use placeholders such as `your_groq_api_key_here` in examples.
+- **Confirm `.env` is ignored by Git:** Before staging or committing changes, verify that `.env` is excluded by `.gitignore`:
+  ```bash
+  git check-ignore -v .env
+  git status --short
+  ```
+  `git check-ignore -v .env` should reference `.gitignore`, and `.env` should not appear in `git status`.
+- **If a key is accidentally exposed:**
+  1. **Revoke and rotate the key immediately** in your provider dashboard (for example, the Groq Console) so the leaked value cannot be used.
+  2. **Remove the key from your working tree** and unstage the file if it has not been committed (`git reset HEAD <file>`), replacing it with a placeholder or moving it into `.env`.
+  3. **Purge the key from Git history** if it was committed (`git commit --amend` for an unpushed tip commit, or `git filter-repo` for older commits) and force-push your fork branch if already pushed. Treat any pushed key as permanently compromised even after rewriting history.
+  4. **Review provider usage logs** for unexpected activity, then place the newly rotated key in your local `.env`.
+
+---
+
 ## Quality Checks Before Submitting a PR
 
 Run linting, formatting, and the full test suite before committing (or install `pre-commit` hooks via `pip install pre-commit && pre-commit install` using [`.pre-commit-config.yaml`](.pre-commit-config.yaml)):
