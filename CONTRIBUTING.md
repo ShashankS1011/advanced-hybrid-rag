@@ -62,3 +62,90 @@ python -m pytest -v
 ## Reporting Security Vulnerabilities
 
 Please do not open public issues for security vulnerabilities. Follow the private disclosure instructions in [SECURITY.md](SECURITY.md).
+
+
+---
+
+## Alternative setup with uv
+
+If you prefer [uv](https://docs.astral.sh/uv/) to `pip` and a manual virtual
+environment, you can use it instead of steps 2 and 3 above. The project
+requires Python 3.11 or newer, as set in `pyproject.toml`.
+
+1. Install uv. On macOS and Linux:
+
+   ```bash
+   curl -LsSf https://astral.sh/uv/install.sh | sh
+   ```
+
+   On Windows, in PowerShell:
+
+   ```powershell
+   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+   ```
+
+   Close and reopen your terminal afterwards so `uv` is on your `PATH`, then
+   check it with `uv --version`.
+
+2. Clone your fork and move into it, as in step 1 above:
+
+   ```bash
+   git clone https://github.com/<your-username>/advanced-hybrid-rag.git
+   cd advanced-hybrid-rag
+   ```
+
+3. Create the virtual environment and install the dependencies. `uv venv`
+   creates a `.venv` folder, and `uv pip install` installs into it:
+
+   ```bash
+   uv venv --python 3.11
+   uv pip install -r requirements.txt
+   uv pip install ruff pytest
+   ```
+
+   The same commands work on Windows, macOS and Linux. If you do not have
+   Python 3.11 or newer, `uv venv --python 3.11` downloads a suitable
+   interpreter for you.
+
+4. Activate the environment when you want `python`, `pytest` and `ruff` to
+   come from `.venv`:
+
+   ```bash
+   source .venv/bin/activate
+   ```
+
+   On Windows PowerShell:
+
+   ```powershell
+   .\.venv\Scripts\Activate.ps1
+   ```
+
+   On Windows Command Prompt:
+
+   ```bat
+   .venv\Scripts\activate.bat
+   ```
+
+   You can also skip activation and run tools through uv, for example
+   `uv run pytest -v`.
+
+5. Copy `.env.example` to `.env` and add your Groq API key, as in step 4
+   above. Unit tests run offline with mocks and do not need a key.
+
+6. Run the quality checks before submitting a pull request:
+
+   ```bash
+   ruff check .
+   ruff format --check .
+   python -m pytest -v
+   ```
+
+Notes:
+
+- Do not commit `.venv/`, `.env`, or generated vector store artifacts.
+- `uv pip install` does not write a lock file. If you use `uv sync` or
+  `uv add` instead, check whether a `uv.lock` file appears and only commit
+  it if a maintainer asks you to.
+- If activation is blocked on Windows PowerShell, run
+  `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` in that
+  terminal first, or use `uv run` and skip activation.
