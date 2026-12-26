@@ -232,7 +232,6 @@ def compute_citation_precision(predicted_answer: str, retrieved_contexts: list[s
         sentences = [predicted_answer] if (predicted_answer or "").strip() else []
 
     page_blocks = _extract_page_blocks(retrieved_contexts)
-    context_blob = " ".join(retrieved_contexts or [])
 
     total = 0
     aligned = 0
@@ -252,11 +251,11 @@ def compute_citation_precision(predicted_answer: str, retrieved_contexts: list[s
 
         for page_num in cited:
             total += 1
-            if f"[Page {page_num}" not in context_blob:
+            if page_num not in page_blocks:
                 mismatched.append({"page": page_num, "reason": "page_not_in_context", "sentence": clean_sent})
                 continue
 
-            block = page_blocks.get(page_num, "")
+            block = page_blocks[page_num]
             if not block:
                 aligned += 1
                 continue
@@ -302,14 +301,8 @@ def compute_citation_score(
     if not cited_pages:
         return 0.0
 
-    # Check if cited page numbers exist in the context tags
-    context_str = " ".join(retrieved_contexts)
-    valid_citations = 0
-    for page in cited_pages:
-        if f"[Page {page}" in context_str:
-            valid_citations += 1
-
-    return valid_citations / len(cited_pages) if cited_pages else 0.0
+    pages = {page for context in retrieved_contexts for _, _, page in find_page_tag_spans(context)}
+    return sum(page in pages for page in cited_pages) / len(cited_pages)
 
 
 def compute_token_overlap(reference: str, hypothesis: str) -> float:

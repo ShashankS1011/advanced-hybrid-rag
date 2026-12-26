@@ -507,7 +507,8 @@ class RAGPipeline:
         for idx, document in enumerate(docs):
             meta = getattr(document, "metadata", {}) or {}
             page = meta.get("page_number", "Unknown")
-            source_file = meta.get("source_file", "Document")
+            # Square brackets in local filenames would break the surrounding page tag.
+            source_file = str(meta.get("source_file", "Document")).replace("[", "(").replace("]", ")")
             safe_content = sanitize_retrieved_context(document.page_content)
             block = f"[Page {page} - {source_file}]\n{safe_content}"
             if include_neighbors:
