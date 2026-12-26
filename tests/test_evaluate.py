@@ -6,6 +6,7 @@ from langchain_core.documents import Document
 
 from src.evaluate import (
     EvaluationReport,
+    _grade_chunk,
     compute_citation_precision,
     compute_citation_score,
     compute_ndcg,
@@ -442,3 +443,29 @@ def test_corpus_flag_selects_single_public_corpus(tmp_path, monkeypatch):
 )
 def test_compute_ndcg_matches_hand_computed_values(grades, ideal_grades, k, expected):
     assert compute_ndcg(grades, ideal_grades, k) == pytest.approx(expected, abs=1e-4)
+
+
+GRADED_ITEM = {
+    "question": "What was revenue?",
+    "relevance_judgments": [
+        {"terms": ["revenue"], "grade": 1},
+        {"terms": ["revenue", "$12.5"], "grade": 3},
+    ],
+}
+BINARY_ITEM = {"question": "What were costs?", "expected_terms": ["$7.2", "28.5%"], "expected_page": 1}
+
+
+@pytest.mark.parametrize(
+    ("item", "text", "page", "expected"),
+    [
+        pytest.param(GRADED_ITEM, "Revenue was $12.5M.", 1, 3, id="highest-grade-wins"),
+        pytest.param(GRADED_ITEM, "Revenue grew this year.", 1, 1, id="lower-grade"),
+        pytest.param(GRADED_ITEM, "Office opening hours.", 1, 0, id="unjudged"),
+        pytest.param(BINARY_ITEM, "Costs were $7.2M, or 28.5%.", 4, 1, id="binary-all-terms"),
+        pytest.param(BINARY_ITEM, "Costs were $7.2M.", 1, 1, id="binary-expected-page"),
+        pytest.param(BINARY_ITEM, "Costs were $7.2M.", 2, 0, id="binary-wrong-page"),
+    ],
+)
+def test_grade_chunk(item, text, page, expected):
+    doc = Document(page_content=text, metadata={"page_number": page})
+    assert _grade_chunk(doc, item) == expected

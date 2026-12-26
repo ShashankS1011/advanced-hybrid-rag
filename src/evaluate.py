@@ -462,6 +462,16 @@ def _score_retrieved_docs(
     return evidence_hit, page_hit, rr
 
 
+def _grade_chunk(doc: object, item: dict) -> int:
+    """Grades one chunk: the highest matching judgment, or 1/0 for binary questions."""
+    judgments = item.get("relevance_judgments")
+    if judgments:
+        text = getattr(doc, "page_content", "").lower()
+        return max((j["grade"] for j in judgments if all(t.lower() in text for t in j["terms"])), default=0)
+    _, _, rr = _score_retrieved_docs([doc], item.get("expected_terms", []), item.get("expected_page"))
+    return int(rr == 1.0)
+
+
 def validate_public_corpus_key(corpus: str | None) -> str | None:
     """Returns ``corpus`` if valid, otherwise raises listing every valid key."""
     if corpus is None or corpus in PUBLIC_BENCHMARK_CORPORA:
