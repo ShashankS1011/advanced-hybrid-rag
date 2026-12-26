@@ -264,6 +264,8 @@ Exposes the Streamlit UI on port `8501` and FastAPI on port `8000`. Want **alway
 
 ## Evaluation & Retrieval Benchmarks
 
+See [How to read the benchmark metrics](docs/benchmark-metrics.md) for a worked ranking example, score definitions, and how much one query can move each result.
+
 ### Public Multi-Corpus Benchmark (`arXiv:2005.11401` + `IETF RFC 9110`)
 
 Instead of evaluating only on toy 1-page samples, `src/evaluate.py --suite public` downloads and indexes two standard, publicly verifiable documents (**1,030 chunks total**, `top_k=4`, warm CPU execution, zero LLM keys required):
