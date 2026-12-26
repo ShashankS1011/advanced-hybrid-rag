@@ -23,7 +23,7 @@
           "minLength": 1
         }
       },
-            "expected_page": {
+      "expected_page": {
         "type": "integer",
         "minimum": 1
       },
