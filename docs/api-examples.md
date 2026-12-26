@@ -108,6 +108,47 @@ with httpx.Client(base_url="http://localhost:8000", timeout=60.0) as client:
                 print("\nError:", event["error"])
 ```
 
+### 4. Handling a Stream That Ends Early (`/stream`)
+
+If the network drops or the server restarts mid-response, the SSE stream can close before the `[DONE]` sentinel arrives. Track completion explicitly so client code can warn the user instead of treating a partial response as final:
+
+```python
+import json
+import httpx
+
+payload = {
+    "question": "Summarize the operational risks for FY2026.",
+    "document_path": "financial_report.pdf",
+    "chat_history": [],
+}
+
+completed = False
+with httpx.Client(base_url="http://localhost:8000", timeout=60.0) as client:
+    try:
+        with client.stream("POST", "/stream", json=payload) as resp:
+            resp.raise_for_status()
+            for line in resp.iter_lines():
+                if not line or not line.startswith("data: "):
+                    continue
+                raw = line[6:].strip()
+                if raw == "[DONE]":
+                    completed = True  # Stream finished normally
+                    break
+                event = json.loads(raw)
+                if "token" in event:
+                    print(event["token"], end="", flush=True)
+                elif "sources" in event:
+                    print("\n\nSources:", event["sources"])
+                elif "error" in event:
+                    print("\nError:", event["error"])
+    except httpx.HTTPError as exc:
+        print(f"\nConnection interrupted: {exc}")
+
+# Early-ending branch: stream closed without the [DONE] completion signal
+if not completed:
+    print("\n[Warning] Stream ended early without a completion signal; the answer above may be incomplete.")
+```
+
 ---
 
 ## JavaScript / TypeScript (`fetch` SSE Reader)
