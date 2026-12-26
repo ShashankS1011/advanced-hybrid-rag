@@ -101,10 +101,7 @@ def late_interaction_score(query_vectors, document_vectors) -> float:
 
 
 def rank_late_interaction(query_vectors, documents):
-    scored = [
-        (doc_id, late_interaction_score(query_vectors, vectors))
-        for doc_id, vectors in documents.items()
-    ]
+    scored = [(doc_id, late_interaction_score(query_vectors, vectors)) for doc_id, vectors in documents.items()]
     return sorted(scored, key=lambda pair: (-pair[1], str(pair[0])))
 
 
@@ -214,12 +211,7 @@ def canonical_duplicates(documents, threshold=0.9):
             canonical[doc["id"]] = doc["id"]
     clean = []
     for group in groups:
-        clean.append(
-            [
-                {k: v for k, v in doc.items() if k != "_normalised"}
-                for doc in group
-            ],
-        )
+        clean.append([{k: v for k, v in doc.items() if k != "_normalised"} for doc in group])
     return {"groups": clean, "canonical": canonical}
 
 
@@ -278,10 +270,7 @@ def structured_answer(summary, evidence, caveats=None, confidence=None):
         raise ValueError("summary must not be empty")
     if confidence is not None and not 0.0 <= confidence <= 1.0:
         raise ValueError("confidence must sit between zero and one")
-    items = [
-        {"source_id": item["source_id"], "quote": item.get("quote", "")}
-        for item in evidence
-    ]
+    items = [{"source_id": item["source_id"], "quote": item.get("quote", "")} for item in evidence]
     return {
         "summary": summary.strip(),
         "evidence": items,
@@ -706,10 +695,7 @@ def cloud_checklist():
 # 24. Air gapped bundle
 def air_gapped_manifest(files, images=()):
     """Checksum a bundle so an offline site can verify every piece."""
-    entries = [
-        {"name": name, "sha256": _digest(content), "bytes": len(content)}
-        for name, content in sorted(files.items())
-    ]
+    entries = [{"name": name, "sha256": _digest(content), "bytes": len(content)} for name, content in sorted(files.items())]
     return {
         "files": entries,
         "images": list(images),
@@ -830,10 +816,7 @@ class PluginRegistry:
 
     def catalogue(self):
         items = sorted(self.plugins.items())
-        return [
-            {"name": name, "version": p["version"], "enabled": p["enabled"]}
-            for name, p in items
-        ]
+        return [{"name": name, "version": p["version"], "enabled": p["enabled"]} for name, p in items]
 
 
 # 29. Benchmark leaderboard
@@ -887,11 +870,7 @@ def contributor_ladder(merged_pull_requests):
 
 def match_mentor(area, mentors):
     """Pick the mentor with room who knows the requested area."""
-    candidates = [
-        mentor
-        for mentor in mentors
-        if area in mentor.get("areas", []) and mentor.get("capacity", 0) > 0
-    ]
+    candidates = [m for m in mentors if area in m.get("areas", []) and m.get("capacity", 0) > 0]
     if not candidates:
         return None
     return max(candidates, key=lambda mentor: mentor["capacity"])
