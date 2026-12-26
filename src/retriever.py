@@ -345,7 +345,7 @@ class RerankerBackend(Protocol):
 class ChromaVectorBackend:
     """Default local persistent ChromaDB vector backend."""
 
-    def __init__(self, persist_directory: str | None = None):
+    def __init__(self, persist_directory: str | None = None) -> None:
         self.persist_directory = persist_directory
 
     def as_retriever(
@@ -390,7 +390,7 @@ class NoOpRerankerBackend:
     """Pass-through reranker backend for latency-sensitive or offline deployments."""
 
     class _PassThroughCompressor:
-        def __init__(self, top_n: int):
+        def __init__(self, top_n: int) -> None:
             self.top_n = top_n
 
         def compress_documents(self, documents: Sequence[Document], query: str) -> list[Document]:
