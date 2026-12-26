@@ -110,7 +110,48 @@ with httpx.Client(base_url="http://localhost:8000", timeout=60.0) as client:
 
 ---
 
-## JavaScript / TypeScript (`fetch` SSE Reader)
+### 4. PDF Page Preview and Job Deletion
+
+Render one page of an indexed PDF as a PNG image:
+
+```bash
+curl -H "Authorization: Bearer your-token" "http://localhost:8000/documents/DOC_ID/pages/1/preview?dpi=150" -o page-1.png
+```
+
+`page` is 1-based. `dpi` defaults to `150` and must be between `72` and `300`. A successful response has status `200`, content type `image/png`, and the PNG bytes as the body. The endpoint returns `400` if the document is not a PDF, `404` if the document or page does not exist, and `503` if PyMuPDF is not installed.
+
+Delete a background job record:
+
+```bash
+curl -X DELETE -H "Authorization: Bearer your-token" http://localhost:8000/jobs/JOB_ID
+```
+
+A successful response returns JSON with `status` set to `deleted` and the `job_id`.
+
+### 5. Python SDK (`HybridRAGClient`)
+
+The typed client in `hybrid_rag/client.py` wraps the HTTP API and raises `HybridRAGClientError` for API errors.
+
+```python
+from hybrid_rag.client import HybridRAGClient
+
+with HybridRAGClient("http://localhost:8000", api_token="your-token") as client:
+    print(client.health())
+    doc = client.upload("data/financial_report.pdf")
+    answer = client.query("What was total revenue?", doc_id=doc.doc_id)
+    print(answer.answer)
+    preview_png = client.get_page_preview(doc.doc_id, page=1, dpi=150)
+    jobs = client.list_jobs(limit=10)
+    client.delete_job(jobs[0].job_id)
+```
+
+`HybridRAGClient(base_url, api_token=None, timeout_seconds=60.0, client=None)` sends the token as a Bearer token when one is given. Its methods are `health`, `get_page_preview`, `upload`, `query`, `stream`, `compare`, `delete_document`, `list_jobs`, `get_job`, `delete_job`, and `close`. Use it as a context manager or call `close()` when finished.
+
+For async code, `AsyncHybridRAGClient` has the same constructor and provides `health`, `get_page_preview`, `query`, `stream`, `list_jobs`, `get_job`, `delete_job`, and `aclose`. It does not provide `upload`, `compare`, or `delete_document`.
+
+---
+
+## JavaScript Client / TypeScript (`fetch` SSE Reader)
 
 ```javascript
 async function streamRagQuery(question, documentPath, apiToken = "") {
