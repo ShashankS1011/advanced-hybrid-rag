@@ -20,6 +20,30 @@ def test_load_text_document(tmp_path):
     assert docs[0].metadata["format"] == "txt"
 
 
+def test_load_text_document_with_utf8_bom(tmp_path):
+    txt_file = tmp_path / "bom_notes.txt"
+    txt_file.write_bytes(b"\xef\xbb\xbfHello BOM world.\nSecond line of text.")
+
+    ingestor = DocumentIngestor()
+    docs = ingestor.load_document(str(txt_file))
+    assert len(docs) == 1
+    assert docs[0].page_content.startswith("Hello BOM world.")
+    assert "\ufeff" not in docs[0].page_content
+
+    chunks = ingestor.chunk_documents(docs)
+    assert len(chunks) >= 1
+    assert chunks[0].page_content.startswith("Hello BOM world.")
+    assert all("\ufeff" not in chunk.page_content for chunk in chunks)
+
+
+def test_load_text_document_bom_only_returns_empty(tmp_path):
+    txt_file = tmp_path / "bom_empty.txt"
+    txt_file.write_bytes(b"\xef\xbb\xbf   \n")
+
+    ingestor = DocumentIngestor()
+    assert ingestor.load_document(str(txt_file)) == []
+
+
 def test_load_pdf_rejects_empty_file(tmp_path):
     empty = tmp_path / "empty.pdf"
     empty.write_bytes(b"")
