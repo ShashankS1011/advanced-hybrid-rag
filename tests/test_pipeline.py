@@ -171,6 +171,28 @@ def test_verify_answer_citations_with_empty_sources():
     assert cited["unverified_pages"] == [1]
 
 
+def test_verify_answer_citations_repeated_source_markers():
+    sources = [
+        {"file": "report.pdf", "page": 1, "text": "Operating margin improved to 22%."},
+        {"file": "report.pdf", "page": 3, "text": "Total revenue reached $12.5M in Q4."},
+    ]
+    repeated_answer = (
+        "Total revenue reached $12.5M in Q4 [Page 3]. "
+        "Operating margin improved to 22% [Page 1], driven by Q4 revenue of $12.5M [Page 3]."
+    )
+    result = verify_answer_citations(repeated_answer, sources)
+    assert result["status"] == "verified"
+    assert result["grounded"] is True
+    assert result["cited_pages"] == [3, 1]
+    assert result["valid_pages"] == [3, 1]
+    assert result["unverified_pages"] == []
+
+    uncited = verify_answer_citations("No citations are present in this answer.", sources)
+    assert uncited["status"] == "uncited"
+    assert uncited["cited_pages"] == []
+    assert uncited["valid_pages"] == []
+
+
 def test_openai_compatible_native_async_streaming_and_retry(monkeypatch):
     import asyncio
 
