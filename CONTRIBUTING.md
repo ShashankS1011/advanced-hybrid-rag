@@ -47,6 +47,7 @@ python -m pytest -v
 - Do not commit secrets, `.env` files, or generated vector store artifacts (`chroma_db/`).
 - Avoid adding emojis in source files, documentation, commit messages, or pull request descriptions.
 - Preserve path-traversal checks (`CWE-22`) and credential sanitization (`src/security.py`) on any API or ingestion changes.
+- When adding recurring product names or technical terms to the documentation, add them in alphabetical order (without duplicates) to [`docs/wordlist.txt`](docs/wordlist.txt) so spell-checking tools do not flag them.
 
 ---
 
