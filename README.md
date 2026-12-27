@@ -275,6 +275,23 @@ LLM_PROVIDER=ollama LLM_BASE_URL=http://ollama:11434/v1 docker compose --profile
 ```
 Exposes the Streamlit UI on port `8501` and FastAPI on port `8000`. Want **always-on \$0/month hosting (12 GB RAM)** with offline Ollama and HTTPS? Follow the [Oracle Cloud Always Free ARM64 Guide](docs/oracle_cloud_deploy.md).
 
+### Choosing Chunk Size and Overlap
+
+The chunker exposes `CHUNK_SIZE` (default `1000` characters) and `CHUNK_OVERLAP` (default `200` characters) in `.env` and `src/config.py` (enforcing `CHUNK_SIZE > 0` and `0 <= CHUNK_OVERLAP < CHUNK_SIZE`).
+
+- **Smaller chunks (`500`–`800`):** Sharpen pinpoint matching for exact facts, IDs, and short Q&A, because each embedding vector represents a single focused idea. Too small a value can split a procedure or argument across multiple chunks.
+- **Larger chunks (`1200`–`1800`):** Preserve multi-paragraph reasoning, narrative flow, and surrounding context. Too large a value dilutes embedding similarity and fills `MAX_CONTEXT_CHARS` with less relevant text.
+- **Chunk overlap (`10%`–`20%` of `CHUNK_SIZE`):** Repeats trailing characters from one chunk at the start of the next so sentences, headings, or numbers sitting on a split boundary stay intact in at least one chunk. (Markdown tables are kept atomic up to `max(CHUNK_SIZE * 1.6, 1600)` characters, and `ENABLE_PARENT_CONTEXT=true` also attaches adjacent chunk snippets.)
+
+| Document type | Starting `CHUNK_SIZE` | Starting `CHUNK_OVERLAP` | Why it works |
+| --- | ---: | ---: | --- |
+| **Technical manuals & specs** | `800` | `150` | Keeps numbered procedures and exact identifiers focused without mixing sections |
+| **Long-form articles & reports** | `1000` | `200` | Matches the default; balances paragraph context with clean top-k precision |
+| **Meeting transcripts & chat logs** | `600` | `120` | Separates rapid speaker turns while preserving brief back-and-forth context |
+| **Short FAQs & API references** | `500` | `80` | Isolates individual Q&A pairs or endpoints so unrelated entries do not blur together |
+
+Treat these numbers as **starting points to tune**, not fixed rules. Evaluate changes against your own documents with `python -m src.evaluate --compare` and the [Retrieval Evaluation Checklist](docs/retrieval-evaluation-checklist.md).
+
 ---
 
 ## Evaluation & Retrieval Benchmarks
