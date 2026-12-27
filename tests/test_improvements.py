@@ -44,6 +44,23 @@ def test_load_text_document_bom_only_returns_empty(tmp_path):
     assert ingestor.load_document(str(txt_file)) == []
 
 
+def test_demo_corpus_five_documents_ingest_and_chunk():
+    from pathlib import Path
+
+    corpus_dir = Path(__file__).resolve().parents[1] / "data" / "demo_corpus"
+    doc_files = sorted(p for p in corpus_dir.glob("0*.md"))
+    assert len(doc_files) == 5
+
+    ingestor = DocumentIngestor()
+    docs = ingestor.load_documents([str(p) for p in doc_files])
+    assert len(docs) == 5
+    assert {doc.metadata["source_file"] for doc in docs} == {p.name for p in doc_files}
+
+    chunks = ingestor.chunk_documents(docs)
+    assert len(chunks) >= 5
+    assert {chunk.metadata["source_file"] for chunk in chunks} == {p.name for p in doc_files}
+
+
 def test_load_pdf_rejects_empty_file(tmp_path):
     empty = tmp_path / "empty.pdf"
     empty.write_bytes(b"")
