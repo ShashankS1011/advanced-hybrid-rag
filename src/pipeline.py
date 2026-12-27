@@ -469,10 +469,18 @@ class RAGPipeline:
         return self.llm
 
     def _cache_key(self, user_query: str) -> str:
+        # Match build_chat_model without constructing a client on a cache lookup.
+        provider = (settings.LLM_PROVIDER or "groq").strip().lower()
+        model = settings.GROQ_MODEL
+        if provider in ("ollama", "openai_compatible"):
+            model = settings.LLM_MODEL or ("llama3.2" if provider == "ollama" else settings.active_model_name)
+
+        # QueryCache lowercases keys. Hex preserves case-sensitive model names.
         return (
             f"{user_query.strip()}||top_n={settings.RERANK_TOP_N}"
             f"|temp={settings.TEMPERATURE:.2f}|adaptive={int(settings.ENABLE_ADAPTIVE_RETRIEVAL)}"
             f"|thr={settings.SCORE_THRESHOLD:.2f}"
+            f"|model={model.encode('utf-8').hex()}"
         )
 
     def get_cached_answer(self, user_query: str, chat_history: list[dict] | None = None) -> dict[str, object] | None:

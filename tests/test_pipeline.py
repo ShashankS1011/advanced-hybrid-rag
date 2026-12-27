@@ -265,6 +265,51 @@ def test_openai_compatible_native_async_streaming_and_retry(monkeypatch):
     assert "".join(collected) == "Revenue $12.5M [Page 1]."
 
 
+@pytest.mark.parametrize(
+    ("provider", "setting", "before", "after"),
+    [
+        ("groq", "GROQ_MODEL", "groq-a", "groq-b"),
+        ("ollama", "LLM_MODEL", "", "groq-default"),
+        ("openai_compatible", "LLM_MODEL", "model-a", "model-b"),
+    ],
+)
+def test_cache_key_tracks_active_model(mock_pipeline, monkeypatch, provider, setting, before, after):
+    from src.config import settings
+
+    monkeypatch.setattr(settings, "ENABLE_QUERY_CACHE", True)
+    monkeypatch.setattr(settings, "LLM_PROVIDER", provider)
+    monkeypatch.setattr(settings, "GROQ_MODEL", "groq-default")
+    monkeypatch.setattr(settings, "LLM_MODEL", "other")
+    monkeypatch.setattr(settings, setting, before)
+    query = "What was total net revenue?"
+    key = mock_pipeline._cache_key(query)
+    mock_pipeline.store_cached_answer(query, {"answer": "first"})
+    assert mock_pipeline._cache_key(query) == key
+    assert mock_pipeline.get_cached_answer(query) == {"answer": "first", "cached": True}
+
+    monkeypatch.setattr(settings, setting, after)
+    assert mock_pipeline.get_cached_answer(query) is None
+    assert mock_pipeline._cache_key(query) != key
+
+
+@pytest.mark.parametrize(
+    ("lookup", "threshold"),
+    [("total net revenue", 1.0), ("  TOTAL   net revenue ", 1.0), ("What was total net revenue?", 0.9)],
+)
+def test_cached_answers_respect_model_case(mock_pipeline, monkeypatch, lookup, threshold):
+    from src.config import settings
+
+    monkeypatch.setattr(settings, "ENABLE_QUERY_CACHE", True)
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(settings, "LLM_MODEL", "Model-A")
+    mock_pipeline.cache = QueryCache(ttl_seconds=0, semantic_threshold=threshold)
+    mock_pipeline.store_cached_answer("total net revenue", {"answer": "first"})
+
+    assert mock_pipeline.get_cached_answer(lookup) == {"answer": "first", "cached": True}
+    monkeypatch.setattr(settings, "LLM_MODEL", "model-a")
+    assert mock_pipeline.get_cached_answer(lookup) is None
+
+
 def test_rag_pipeline_chunk_cache_skips_reingestion_and_invalidates(tmp_path, monkeypatch):
     from src.config import settings
 
