@@ -67,13 +67,22 @@ python -m pytest -v
 - Preserve path-traversal checks (`CWE-22`) and credential sanitization (`src/security.py`) on any API or ingestion changes.
 - When adding recurring product names or technical terms to the documentation, add them in alphabetical order (without duplicates) to [`docs/wordlist.txt`](docs/wordlist.txt) so spell-checking tools do not flag them.
 
+### Documentation-Only Checklist
+
+If your PR only modifies Markdown or documentation files (`.md`, `docs/`), you can skip running `ruff check .`, `ruff format --check .`, and the full `python -m pytest -v` suite locally (unless you changed version numbers checked by `scripts/check_version.py` and `tests/test_version_consistency.py`). Complete these checks instead:
+
+- [ ] **Preview rendering:** Check Markdown tables, headings, and fenced code blocks in your editor or GitHub preview.
+- [ ] **Verify links:** Confirm relative file paths and anchors resolve; [`docs-links.yml`](.github/workflows/docs-links.yml) runs `lychee` across `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, and `.github/PULL_REQUEST_TEMPLATE.md` (see [`.lycheeignore`](.lycheeignore)).
+- [ ] **Update spell-check wordlist:** Add any new recurring product names or technical terms in alphabetical order to [`docs/wordlist.txt`](docs/wordlist.txt).
+- [ ] **Check safety and style:** Confirm zero emojis and no real credentials in examples (use placeholders such as `your_groq_api_key_here`).
+
 ---
 
 ## Issue & Pull Request Workflow
 
 1. Check open [Good First Issues](https://github.com/ShashankS1011/advanced-hybrid-rag/issues?q=is%3Aopen+label%3A%22good+first+issue%22+no%3Aassignee+-linked%3Apr) or review the [Architecture Map & Contributor Roadmap](https://github.com/ShashankS1011/advanced-hybrid-rag/discussions/70) before opening a new issue.
 2. Comment on the issue you plan to work on and create a focused feature or fix branch from `main`.
-3. Reference the tracking issue in your pull request description (e.g., `Fixes #<issue-number>`) and complete the pull request checklist.
+3. Reference the tracking issue in your pull request description (e.g., `Fixes #<issue-number>`) and complete the pull request checklist (or the [Documentation-Only Checklist](#documentation-only-checklist) if your PR only touches documentation).
 4. Ensure all GitHub Actions checks (CI tests, Ruff lint/format, CodeQL, Docker build) pass before requesting review.
 
 ---
