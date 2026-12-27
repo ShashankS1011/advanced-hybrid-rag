@@ -38,6 +38,23 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def normalize_scores(scores: Sequence[float]) -> list[float]:
+    """Min-max normalizes retrieval scores to [0.0, 1.0].
+
+    When all scores are equal (zero span), returns ``0.0`` for each item to
+    avoid division by zero. Returns an empty list when ``scores`` is empty.
+    """
+    values = [float(score) for score in scores]
+    if not values:
+        return []
+    min_score = min(values)
+    max_score = max(values)
+    span = max_score - min_score
+    if span == 0.0:
+        return [0.0] * len(values)
+    return [(score - min_score) / span for score in values]
+
+
 def compute_adaptive_weights(
     query: str, default_dense: float = 0.5, default_sparse: float = 0.5
 ) -> tuple[float, float]:
