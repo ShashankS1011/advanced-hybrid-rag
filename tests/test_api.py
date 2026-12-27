@@ -470,6 +470,68 @@ def test_get_document_create_workspace_and_clear_cache(monkeypatch):
     assert clr.json()["entries_cleared"] >= 1
 
 
+@pytest.mark.parametrize(
+    "workspace_name",
+    [
+        "simple_ws",
+        "My Workspace Alpha",
+        "  Team Notes Q4  ",
+    ],
+)
+def test_workspace_registry_round_trip_with_spaces_and_mixed_case(tmp_path, workspace_name):
+    from src.api_jobs import (
+        persist_registry_entry,
+        read_registry_unlocked,
+        remove_persisted_registry_entry,
+    )
+
+    registry_file = str(tmp_path / ".registry.json")
+    paths = [str(tmp_path / "Q4 Report.pdf"), str(tmp_path / "Team Notes.md")]
+
+    persist_registry_entry(workspace_name, paths, str(tmp_path), registry_file)
+    loaded = read_registry_unlocked(registry_file)
+    assert workspace_name in loaded
+    assert loaded[workspace_name] == paths
+
+    assert remove_persisted_registry_entry(workspace_name, str(tmp_path), registry_file) is True
+    assert workspace_name not in read_registry_unlocked(registry_file)
+
+
+def test_workspace_api_creation_and_lookup_with_spaces_and_mixed_case(monkeypatch, tmp_path):
+    import src.api as api_mod
+    from src.api_security import resolve_safe_data_path
+
+    _PIPELINE_REGISTRY.clear()
+    file_a = tmp_path / "Q4 Financial Report.pdf"
+    file_b = tmp_path / "Team Notes.md"
+    file_a.write_text("dummy pdf", encoding="utf-8")
+    file_b.write_text("dummy md", encoding="utf-8")
+
+    mock_pipe = object.__new__(RAGPipeline)
+    mock_pipe.doc_id = "Team Workspace Alpha"
+    mock_pipe.document_path = str(file_a)
+    mock_pipe.document_paths = [str(file_a), str(file_b)]
+    mock_pipe.metrics = {"document_pages": 2, "chunks_created": 4}
+
+    monkeypatch.setattr(api_mod, "get_safe_data_path", lambda p: resolve_safe_data_path(p, str(tmp_path)))
+    monkeypatch.setattr(api_mod, "RAGPipeline", MagicMock(return_value=mock_pipe))
+    monkeypatch.setattr(api_mod, "_persist_registry_entry", lambda *args, **kwargs: None)
+
+    ws_resp = client.post(
+        "/documents/workspace",
+        json={"document_paths": ["  Q4 Financial Report.pdf  ", "Team Notes.md"]},
+    )
+    assert ws_resp.status_code == 200
+    ws_data = ws_resp.json()
+    assert ws_data["doc_id"] == "Team Workspace Alpha"
+    assert ws_data["files"] == ["Q4 Financial Report.pdf", "Team Notes.md"]
+
+    doc_resp = client.get("/documents/Team Workspace Alpha")
+    assert doc_resp.status_code == 200
+    assert doc_resp.json()["files"] == ["Q4 Financial Report.pdf", "Team Notes.md"]
+    assert any(item["doc_id"] == "Team Workspace Alpha" for item in client.get("/documents").json())
+
+
 def test_metrics_default_json_and_prometheus_format():
     json_resp = client.get("/metrics")
     assert json_resp.status_code == 200
