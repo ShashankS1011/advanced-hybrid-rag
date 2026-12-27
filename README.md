@@ -96,6 +96,16 @@ sequenceDiagram
 
 A submitted query first passes API authentication, rate-limiting, and prompt-injection validation in `src/api.py`, then checks `RAGPipeline.get_cached_answer` for an instant semantic-cache hit. On a cache miss, `RAGPipeline.retrieve_chunks` condenses conversational history and decomposes compound questions before `src/retriever.py` runs adaptive-weight BM25 + ChromaDB retrieval, FlashRank cross-encoder reranking, and score-threshold filtering. Finally, `RAGPipeline.astream_answer` sanitizes and formats the retrieved chunks into `QA_SYSTEM_PROMPT`, streams tokens from the configured LLM provider over Server-Sent Events, caches the result, and appends `verify_answer_citations` provenance metadata before `[DONE]`.
 
+### Dense vs. sparse retrieval
+
+Hybrid search pairs **dense** (semantic) retrieval with **sparse** (lexical) retrieval so neither method's blind spots hide the right chunk:
+
+| Method | Project implementation | Matching style | Where it shines | Where it struggles |
+| --- | --- | --- | --- | --- |
+| **Dense retrieval** | `all-MiniLM-L6-v2` embeddings in ChromaDB | Cosine similarity over meaning | Synonyms, paraphrases, conceptual questions | Exact IDs (`15.4.9`), status codes (`308`), rare acronyms |
+| **Sparse retrieval** | `BM25Okapi` (`BM25RetrieverAdapter`) with compound-token indexing | Exact term, compound-token, and metric frequency | Section numbers (`13.2.2`), model names (`BART-large`), figures (`42.7%`) | Reworded questions with different vocabulary |
+| **Hybrid fusion** | Weighted RRF + FlashRank cross-encoder reranking | Combines both ranked lists (`0.7/0.3` conceptual, `0.3/0.7` identifier-heavy) and reranks top candidates | Balances conceptual recall with exact-token precision | Adds a small reranking latency step (~70 ms vs. ~16 ms) |
+
 ### Reciprocal rank fusion example
 
 Suppose dense search ranks three chunks by meaning as **A, B, C**, while BM25 ranks them by keyword matches as **B, C, A**.
