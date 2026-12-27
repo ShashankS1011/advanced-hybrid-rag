@@ -325,6 +325,36 @@ def test_hybrid_flashrank_retriever_preserves_ties(input_order, top_n, expected)
     assert [doc.metadata["relevance_score"] for doc in results] == [scores[key] for key in expected]
 
 
+@pytest.mark.parametrize(
+    "equal_scores",
+    [
+        [0.5, 0.5, 0.5],
+        [0.0, 0.0],
+        [-1.5, -1.5, -1.5],
+        [42.0],
+    ],
+)
+def test_normalize_scores_all_equal_returns_zeros(equal_scores):
+    """Equal input scores have zero span and map safely to 0.0 in [0.0, 1.0]."""
+    import math
+
+    from src.retriever import normalize_scores
+
+    normalized = normalize_scores(equal_scores)
+
+    assert len(normalized) == len(equal_scores)
+    assert all(math.isfinite(val) and 0.0 <= val <= 1.0 for val in normalized)
+    assert normalized == [0.0] * len(equal_scores)
+
+
+def test_normalize_scores_varied_and_empty():
+    from src.retriever import normalize_scores
+
+    assert normalize_scores([]) == []
+    assert normalize_scores([1.0, 3.0, 5.0]) == pytest.approx([0.0, 0.5, 1.0])
+    assert normalize_scores([-2.0, 0.0, 2.0]) == pytest.approx([0.0, 0.5, 1.0])
+
+
 def test_load_docx_and_xlsx_documents(tmp_path):
     import zipfile
 
