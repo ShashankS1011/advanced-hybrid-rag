@@ -387,3 +387,5 @@ Thanks to everyone who has contributed code, benchmarks, security hardening, and
 - **Contributing:** Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and abide by our [Code of Conduct](CODE_OF_CONDUCT.md).
 - **Security:** Report vulnerabilities privately following [SECURITY.md](SECURITY.md).
 - **License:** Released under the [MIT License](LICENSE).
+
+For a first run, start with a small sample document before indexing a large collection. This makes it easier to confirm that your model provider, API key, and storage settings are working. Never commit a real API key or share one in an issue or pull request.
