@@ -450,6 +450,64 @@ def test_hybrid_rag_http_client_sync_and_async():
     asyncio.run(_run_async())
 
 
+def test_hybrid_rag_http_client_compare_delete_and_health_requests():
+    import json
+
+    from hybrid_rag import HybridRAGClient
+
+    targets = [{"label": "Groq", "provider": "groq", "model": "llama-3.1-8b-instant"}]
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["Authorization"] == "Bearer test-token"
+        if request.url.path == "/health":
+            assert request.method == "GET"
+            return httpx.Response(200, json={"status": "ready"})
+        if request.url.path == "/compare":
+            assert request.method == "POST"
+            assert request.headers["content-type"] == "application/json"
+            assert json.loads(request.content) == {
+                "question": "Compare revenue?",
+                "doc_id": "doc-1",
+                "document_path": None,
+                "targets": targets,
+            }
+            return httpx.Response(200, json={"question": "Compare revenue?", "comparisons": []})
+        assert request.method == "DELETE"
+        assert request.url.path == "/documents/doc-1"
+        return httpx.Response(200, json={"doc_id": "doc-1", "deleted": True})
+
+    with httpx.Client(transport=httpx.MockTransport(_handler)) as client:
+        sdk = HybridRAGClient(base_url="http://testserver", api_token="test-token", client=client)
+        assert sdk.health() == {"status": "ready"}
+        assert sdk.compare("Compare revenue?", targets, doc_id="doc-1") == {
+            "question": "Compare revenue?",
+            "comparisons": [],
+        }
+        assert sdk.delete_document("doc-1") == {"doc_id": "doc-1", "deleted": True}
+
+
+@pytest.mark.parametrize(
+    ("operation", "expected_method", "expected_path"),
+    [
+        (lambda sdk: sdk.health(), "GET", "/health"),
+        (lambda sdk: sdk.compare("Compare revenue?", []), "POST", "/compare"),
+        (lambda sdk: sdk.delete_document("doc-1"), "DELETE", "/documents/doc-1"),
+    ],
+)
+def test_hybrid_rag_http_client_propagates_http_status_errors(operation, expected_method, expected_path):
+    from hybrid_rag import HybridRAGClient
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == expected_method
+        assert request.url.path == expected_path
+        return httpx.Response(503, json={"detail": "Service unavailable"})
+
+    with httpx.Client(transport=httpx.MockTransport(_handler)) as client:
+        sdk = HybridRAGClient(base_url="http://testserver", client=client)
+        with pytest.raises(httpx.HTTPStatusError, match="503"):
+            operation(sdk)
+
+
 def test_async_sdk_closes_its_own_client():
     import asyncio
     from unittest.mock import patch
