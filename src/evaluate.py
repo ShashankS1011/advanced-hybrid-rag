@@ -744,10 +744,10 @@ def validate_benchmark_dataset(payload: object) -> list[dict[str, object]]:
             if type(page) is not int or page < 1:
                 raise ValueError(f"Question entry at index {idx} has invalid 'expected_page' (expected integer >= 1).")
             normalized["expected_page"] = page
-            
+
         if "relevance_judgments" in item:
             normalized["relevance_judgments"] = _validate_judgments(item["relevance_judgments"], idx)
-            
+
         validated.append(normalized)
     return validated
 
