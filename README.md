@@ -431,3 +431,21 @@ Thanks to everyone who has contributed code, benchmarks, security hardening, and
 - **License:** Released under the [MIT License](LICENSE).
 
 For a first run, start with a small sample document before indexing a large collection. This makes it easier to confirm that your model provider, API key, and storage settings are working. Never commit a real API key or share one in an issue or pull request.
+
+## Offline answer abstention calibration
+
+The calibration report uses a JSON array of pre-scored questions. Each row needs a finite numeric score and a boolean answerable label; include both answerable and unanswerable examples. A question field may be included for traceability. Higher scores must mean stronger evidence to answer. This tool does not retrieve documents or generate answers.
+
+For a new corpus, freeze the corpus and retrieval configuration, label a representative set of questions against that corpus, and compute one comparable higher-is-better score per question using the same configuration. Keep the corpus version, labeling process, and score provenance with the dataset. Use held-out questions to check any chosen threshold.
+
+The test fixture in tests/abstention_calibration_fixture.json is a toy example. Its labels assume the corpus says the tower is blue and the garden has two trees; its scores are synthetic, not a benchmark or a deployment recommendation.
+
+Run from the repository root, replacing the fixture with your own scored set and choosing candidate thresholds:
+
+    python -m src.abstention_calibration tests/abstention_calibration_fixture.json --thresholds 0.5 0.75 0.9 --json calibration.json --markdown calibration.md
+
+At each threshold, score >= threshold means answer; otherwise abstain. Coverage is the answered fraction. Decision accuracy is the fraction whose answer/abstain decision matches the label, not generated-answer accuracy. False abstention rate is the fraction of answerable questions abstained on.
+
+The recommendation maximizes decision accuracy among the supplied candidates, breaking ties by higher coverage and then lower threshold. Compare the full table: raising a threshold can reduce coverage and increase false abstentions. Choose according to application costs and validate on held-out data.
+
+This is a per-question score surrogate, not an exact simulation of SCORE_THRESHOLD in the pipeline: the pipeline filters scored chunks when the threshold is positive and retains unscored chunks. Validate the mapping and actual abstention behavior before applying a threshold.
