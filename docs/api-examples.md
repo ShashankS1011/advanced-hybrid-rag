@@ -19,7 +19,7 @@ If `API_AUTH_TOKEN` is configured in `.env`, pass either `Authorization: Bearer 
 import httpx
 
 BASE_URL = "http://localhost:8000"
-HEADERS = {}  # Optional: {"Authorization": "Bearer your-token"}
+HEADERS = {}  # Optional: {"Authorization": "Bearer $HYBRID_RAG_API_KEY"}
 
 with httpx.Client(base_url=BASE_URL, headers=HEADERS, timeout=60.0) as client:
     # 1. Health check
@@ -115,7 +115,7 @@ with httpx.Client(base_url="http://localhost:8000", timeout=60.0) as client:
 Render one page of an indexed PDF as a PNG image:
 
 ```bash
-curl -H "Authorization: Bearer your-token" "http://localhost:8000/documents/DOC_ID/pages/1/preview?dpi=150" -o page-1.png
+curl -H "Authorization: Bearer $HYBRID_RAG_API_KEY" "http://localhost:8000/documents/DOC_ID/pages/1/preview?dpi=150" -o page-1.png
 ```
 
 `page` is 1-based. `dpi` defaults to `150` and must be between `72` and `300`. A successful response has status `200`, content type `image/png`, and the PNG bytes as the body. The endpoint returns `400` if the document is not a PDF, `404` if the document or page does not exist, and `503` if PyMuPDF is not installed.
@@ -123,7 +123,7 @@ curl -H "Authorization: Bearer your-token" "http://localhost:8000/documents/DOC_
 Delete a background job record:
 
 ```bash
-curl -X DELETE -H "Authorization: Bearer your-token" http://localhost:8000/jobs/JOB_ID
+curl -X DELETE -H "Authorization: Bearer $HYBRID_RAG_API_KEY" http://localhost:8000/jobs/JOB_ID
 ```
 
 A successful response returns JSON with `status` set to `deleted` and the `job_id`.
@@ -133,9 +133,11 @@ A successful response returns JSON with `status` set to `deleted` and the `job_i
 The typed client in `hybrid_rag/client.py` wraps the HTTP API and raises `HybridRAGClientError` for API errors.
 
 ```python
+import os
+
 from hybrid_rag.client import HybridRAGClient
 
-with HybridRAGClient("http://localhost:8000", api_token="your-token") as client:
+with HybridRAGClient("http://localhost:8000", api_token=os.environ["HYBRID_RAG_API_KEY"]) as client:
     print(client.health())
     doc = client.upload("data/financial_report.pdf")
     answer = client.query("What was total revenue?", doc_id=doc.doc_id)
