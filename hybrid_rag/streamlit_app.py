@@ -393,6 +393,14 @@ def main() -> None:
                 step=0.05,
                 help="Minimum blended relevance score required before passing chunks to the LLM.",
             )
+            diversity_weight = st.slider(
+                "Diversity Weight (MMR)",
+                min_value=0.0,
+                max_value=1.0,
+                value=float(settings.MMR_DIVERSITY_WEIGHT),
+                step=0.05,
+                help="Raise it when repeated passages crowd out other sources. 0 ranks by relevance alone.",
+            )
             temperature = st.slider(
                 "LLM Temperature",
                 min_value=0.0,
@@ -403,6 +411,7 @@ def main() -> None:
             )
             settings.RERANK_TOP_N = rerank_top_n
             settings.SCORE_THRESHOLD = score_threshold
+            settings.MMR_DIVERSITY_WEIGHT = diversity_weight
             settings.TEMPERATURE = temperature
 
         ws_key = doc_hash or "default"

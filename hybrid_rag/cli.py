@@ -294,6 +294,7 @@ def _sanitized_config() -> dict:
         "sparse_weight": settings.SPARSE_WEIGHT,
         "temperature": settings.TEMPERATURE,
         "score_threshold": settings.SCORE_THRESHOLD,
+        "mmr_diversity_weight": settings.MMR_DIVERSITY_WEIGHT,
         "max_output_tokens": settings.MAX_OUTPUT_TOKENS,
         "max_context_chars": settings.MAX_CONTEXT_CHARS,
         "rate_limit_seconds": settings.RATE_LIMIT_SECONDS,

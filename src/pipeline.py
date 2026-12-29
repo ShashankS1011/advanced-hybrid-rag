@@ -9,6 +9,7 @@ import threading
 from collections import OrderedDict
 from collections.abc import AsyncGenerator, Generator, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from time import monotonic, perf_counter
 
@@ -468,7 +469,12 @@ class RAGPipeline:
             self.llm = self._build_llm()
         return self.llm
 
-    def _cache_key(self, user_query: str) -> str:
+    @staticmethod
+    def _resolve_diversity_weight(diversity_weight: float | None) -> float:
+        """Returns the per-request MMR weight, or the configured default when it is not set."""
+        return float(settings.MMR_DIVERSITY_WEIGHT if diversity_weight is None else diversity_weight)
+
+    def _cache_key(self, user_query: str, diversity_weight: float | None = None) -> str:
         # Match build_chat_model without constructing a client on a cache lookup.
         provider = (settings.LLM_PROVIDER or "groq").strip().lower()
         model = settings.GROQ_MODEL
@@ -480,15 +486,21 @@ class RAGPipeline:
             f"{user_query.strip()}||top_n={settings.RERANK_TOP_N}"
             f"|temp={settings.TEMPERATURE:.2f}|adaptive={int(settings.ENABLE_ADAPTIVE_RETRIEVAL)}"
             f"|thr={settings.SCORE_THRESHOLD:.2f}"
+            f"|div={self._resolve_diversity_weight(diversity_weight)}"
             f"|model={model.encode('utf-8').hex()}"
         )
 
-    def get_cached_answer(self, user_query: str, chat_history: list[dict] | None = None) -> dict[str, object] | None:
+    def get_cached_answer(
+        self,
+        user_query: str,
+        chat_history: list[dict] | None = None,
+        diversity_weight: float | None = None,
+    ) -> dict[str, object] | None:
         cache = getattr(self, "cache", self._shared_cache)
         doc_id = getattr(self, "doc_id", "default")
         if not (settings.ENABLE_QUERY_CACHE and not chat_history and cache is not None):
             return None
-        cached = cache.get(doc_id, self._cache_key(user_query))
+        cached = cache.get(doc_id, self._cache_key(user_query, diversity_weight))
         if cached is not None:
             cached_res = dict(cached)
             cached_res["cached"] = True
@@ -500,11 +512,12 @@ class RAGPipeline:
         user_query: str,
         res: dict[str, object],
         chat_history: list[dict] | None = None,
+        diversity_weight: float | None = None,
     ) -> None:
         cache = getattr(self, "cache", self._shared_cache)
         doc_id = getattr(self, "doc_id", "default")
         if settings.ENABLE_QUERY_CACHE and not chat_history and cache is not None:
-            cache.set(doc_id, self._cache_key(user_query), res)
+            cache.set(doc_id, self._cache_key(user_query, diversity_weight), res)
 
     def _format_docs(self, docs: list[object]) -> str:
         formatted = []
@@ -583,15 +596,27 @@ class RAGPipeline:
         query: str,
         chat_history: list[dict] | None = None,
         doc_filter: Sequence[str] | None = None,
+        diversity_weight: float | None = None,
     ) -> list[object]:
-        """Retrieve and rerank top matching chunks with metadata."""
+        """Retrieve and rerank top matching chunks with metadata.
+
+        ``diversity_weight`` overrides ``MMR_DIVERSITY_WEIGHT`` for this call.
+        """
         if not query or not str(query).strip():
             return []
 
-        from src.retriever import apply_query_retrieval_settings
+        from src.retriever import HybridFlashrankRetriever, apply_query_retrieval_settings
 
         search_query = self.condense_query(query, chat_history) if chat_history else query.strip()
         sub_queries = decompose_query(search_query)
+
+        diversity = self._resolve_diversity_weight(diversity_weight)
+        if diversity > 0.0 and not isinstance(self.retriever, HybridFlashrankRetriever):
+            logger.warning("MMR diversity needs the reranking retriever; ignoring diversity_weight=%.2f", diversity)
+            diversity = 0.0
+        search = (
+            partial(self.retriever.invoke, diversity_weight=diversity) if diversity > 0.0 else self.retriever.invoke
+        )
 
         start = perf_counter()
         dense_w, sparse_w = apply_query_retrieval_settings(self.retriever, search_query)
@@ -601,12 +626,12 @@ class RAGPipeline:
             can_parallelize = len(set(per_subquery_weights)) == 1
             if can_parallelize:
                 with ThreadPoolExecutor(max_workers=min(4, len(sub_queries))) as executor:
-                    per_subquery_hits = [list(hits) for hits in executor.map(self.retriever.invoke, sub_queries)]
+                    per_subquery_hits = [list(hits) for hits in executor.map(search, sub_queries)]
             else:
                 per_subquery_hits = []
                 for sub_q in sub_queries:
                     dense_w, sparse_w = apply_query_retrieval_settings(self.retriever, sub_q)
-                    per_subquery_hits.append(list(self.retriever.invoke(sub_q)))
+                    per_subquery_hits.append(list(search(sub_q)))
 
             # Round-robin fuse hits across every sub-query so early clauses never starve later clauses
             fused: list[object] = []
@@ -623,7 +648,7 @@ class RAGPipeline:
                         fused.append(doc)
             results = fused[: max(1, int(settings.RERANK_TOP_N))]
         else:
-            results = self.retriever.invoke(search_query)
+            results = search(search_query)
 
         if doc_filter:
             results = self._filter_docs_by_scope(results, doc_filter)
@@ -648,6 +673,7 @@ class RAGPipeline:
             "sub_queries": sub_queries,
             "dense_weight": dense_w,
             "sparse_weight": sparse_w,
+            "diversity_weight": diversity,
             "retrieval_ms": round(elapsed_ms, 2),
             "filtered_low_confidence": filtered_out,
             "doc_filter": [str(x) for x in doc_filter] if doc_filter else [],
@@ -710,18 +736,21 @@ class RAGPipeline:
         user_query: str,
         chat_history: list[dict] | None = None,
         doc_filter: Sequence[str] | None = None,
+        diversity_weight: float | None = None,
     ) -> dict[str, object]:
         """Synchronous end-to-end generation returning answer text and source metadata.
 
         ``doc_filter`` restricts retrieval to the named source files or doc_ids,
         the same filter ``retrieve_chunks`` and ``compare_models`` accept.
         """
-        cached_res = None if doc_filter else self.get_cached_answer(user_query, chat_history)
+        cached_res = None if doc_filter else self.get_cached_answer(user_query, chat_history, diversity_weight)
         if cached_res is not None:
             logger.info("Serving query='%s' from semantic cache", user_query)
             return cached_res
 
-        retrieved_docs = self.retrieve_chunks(user_query, chat_history, doc_filter=doc_filter)
+        retrieved_docs = self.retrieve_chunks(
+            user_query, chat_history, doc_filter=doc_filter, diversity_weight=diversity_weight
+        )
         if not retrieved_docs:
             return {
                 "answer": "I couldn't find relevant information in the supplied document.",
@@ -755,7 +784,7 @@ class RAGPipeline:
             "cached": False,
         }
         if not doc_filter:
-            self.store_cached_answer(user_query, res, chat_history)
+            self.store_cached_answer(user_query, res, chat_history, diversity_weight)
 
         return res
 
@@ -825,9 +854,12 @@ class RAGPipeline:
         targets: Sequence[dict[str, object]],
         chat_history: list[dict] | None = None,
         doc_filter: Sequence[str] | None = None,
+        diversity_weight: float | None = None,
     ) -> dict[str, object]:
         """Runs shared hybrid retrieval once and compares generation across multiple model/provider targets."""
-        retrieved_docs = self.retrieve_chunks(user_query, chat_history, doc_filter=doc_filter)
+        retrieved_docs = self.retrieve_chunks(
+            user_query, chat_history, doc_filter=doc_filter, diversity_weight=diversity_weight
+        )
         sources = [
             {
                 "file": doc.metadata.get("source_file", "Document"),
