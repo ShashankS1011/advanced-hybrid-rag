@@ -6,7 +6,6 @@ import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from time import perf_counter
-from typing import Any
 
 from src.eval_suites import (
     PUBLIC_BENCHMARK_CORPORA,
@@ -30,14 +29,14 @@ _STRATEGY_COLUMNS = (
 )
 
 
-def _markdown_cell(value: Any, formatter: Any) -> str:
+def _markdown_cell(value: object, formatter: object) -> str:
     """Formats one cell, escaping pipes so a value cannot break the table layout."""
     if value is None:
         return "n/a"
     return str(formatter(value)).replace("|", "\\|")
 
 
-def _format_report_summary(report: dict[str, Any]) -> str:
+def _format_report_summary(report: dict[str, object]) -> str:
     """Renders a report without per-strategy rows (the single-suite evaluation) as metric rows."""
     rows: list[tuple[str, str]] = []
     for key, value in report.items():
@@ -53,7 +52,7 @@ def _format_report_summary(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def format_markdown_table(report: dict[str, Any]) -> str:
+def format_markdown_table(report: dict[str, object]) -> str:
     """Renders an evaluation or comparison report as a GitHub-flavoured Markdown table."""
     results = report.get("results") or []
     if not results:
@@ -74,7 +73,7 @@ def format_markdown_table(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def write_markdown_table(path: str | Path, report: dict[str, Any]) -> Path:
+def write_markdown_table(path: str | Path, report: dict[str, object]) -> Path:
     """Writes the Markdown rendering of ``report`` to ``path``."""
     target = Path(path)
     target.write_text(format_markdown_table(report) + "\n", encoding="utf-8")
@@ -108,7 +107,7 @@ class EvaluationReport:
     context_coverage: float
     lexical_similarity: float
     metrics: dict[str, float]
-    details: list[dict[str, Any]]
+    details: list[dict[str, object]]
 
 
 _FAITHFULNESS_STOPWORDS = frozenset(
@@ -144,7 +143,7 @@ _FAITHFULNESS_STOPWORDS = frozenset(
 )
 
 
-def compute_faithfulness_score(answer: str, retrieved_contexts: list[str]) -> dict[str, Any]:
+def compute_faithfulness_score(answer: str, retrieved_contexts: list[str]) -> dict[str, object]:
     """Scores sentence-level groundedness and detects unsupported numeric/factual claims."""
     clean_answer = strip_page_citations(answer or "").strip()
     if not clean_answer:
@@ -226,18 +225,17 @@ def _extract_page_blocks(retrieved_contexts: list[str]) -> dict[int, str]:
     return {pg: "\n".join(parts) for pg, parts in page_texts.items()}
 
 
-def compute_citation_precision(predicted_answer: str, retrieved_contexts: list[str]) -> dict[str, Any]:
+def compute_citation_precision(predicted_answer: str, retrieved_contexts: list[str]) -> dict[str, object]:
     """Verifies both [Page X] presence and per-page lexical/numeric alignment for each cited claim."""
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", predicted_answer or "") if s.strip()]
     if not sentences:
         sentences = [predicted_answer] if (predicted_answer or "").strip() else []
 
     page_blocks = _extract_page_blocks(retrieved_contexts)
-    context_blob = " ".join(retrieved_contexts or [])
 
     total = 0
     aligned = 0
-    mismatched: list[dict[str, Any]] = []
+    mismatched: list[dict[str, object]] = []
 
     for sent in sentences:
         cited = [int(p) for p in re.findall(r"\[Page\s+(\d+)\]", sent, re.IGNORECASE)]
@@ -253,11 +251,11 @@ def compute_citation_precision(predicted_answer: str, retrieved_contexts: list[s
 
         for page_num in cited:
             total += 1
-            if f"[Page {page_num}" not in context_blob:
+            if page_num not in page_blocks:
                 mismatched.append({"page": page_num, "reason": "page_not_in_context", "sentence": clean_sent})
                 continue
 
-            block = page_blocks.get(page_num, "")
+            block = page_blocks[page_num]
             if not block:
                 aligned += 1
                 continue
@@ -303,14 +301,8 @@ def compute_citation_score(
     if not cited_pages:
         return 0.0
 
-    # Check if cited page numbers exist in the context tags
-    context_str = " ".join(retrieved_contexts)
-    valid_citations = 0
-    for page in cited_pages:
-        if f"[Page {page}" in context_str:
-            valid_citations += 1
-
-    return valid_citations / len(cited_pages) if cited_pages else 0.0
+    pages = {page for context in retrieved_contexts for _, _, page in find_page_tag_spans(context)}
+    return sum(page in pages for page in cited_pages) / len(cited_pages)
 
 
 def compute_token_overlap(reference: str, hypothesis: str) -> float:
@@ -327,12 +319,12 @@ def compute_token_overlap(reference: str, hypothesis: str) -> float:
 
 
 def evaluate_rag_pipeline(
-    pipeline: Any,
+    pipeline: object,
     test_cases: list[dict[str, str]],
     use_ragas: bool = False,
     check_faithfulness: bool = True,
 ) -> EvaluationReport:
-    """Evaluates the RAG pipeline using ground-truth test cases."""
+    """Evaluate generated answers against references, propagating generation errors."""
     samples: list[EvaluationSample] = []
     citation_scores = []
     overlap_scores = []
@@ -346,14 +338,7 @@ def evaluate_rag_pipeline(
         retrieved_docs = pipeline.retrieve_chunks(question)
         contexts = [doc.page_content for doc in retrieved_docs]
 
-        # Collect citations and generation (handles offline / mock keys gracefully)
-        try:
-            stream_chunks = list(pipeline.stream_answer(question, retrieved_docs))
-            predicted = "".join(stream_chunks)
-        except Exception as exc:
-            logger.warning("LLM generation skipped in evaluation: %s", exc)
-            first_page = retrieved_docs[0].metadata.get("page_number", 1) if retrieved_docs else 1
-            predicted = f"Extracted answer from document [Page {first_page}]: {ground_truth}"
+        predicted = "".join(pipeline.stream_answer(question, retrieved_docs))
 
         cited_pages = [int(p) for p in re.findall(r"\[Page\s+(\d+)\]", predicted, re.IGNORECASE)]
         cit_score = compute_citation_score(predicted, [pipeline._format_docs(retrieved_docs)])
@@ -436,7 +421,7 @@ def evaluate_rag_pipeline(
 
 
 def _score_retrieved_docs(
-    docs: list[Any], expected_terms: list[str], expected_page: int | None
+    docs: list[object], expected_terms: list[str], expected_page: int | None
 ) -> tuple[bool, bool, float]:
     """Computes evidence recall, expected page hit, and reciprocal rank for top-k retrieved chunks."""
     norm_terms = [t.lower() for t in expected_terms if t]
@@ -471,7 +456,7 @@ def validate_public_corpus_key(corpus: str | None) -> str | None:
 
 def run_public_benchmark(
     top_k: int = 4, cache_dir: str | Path = ".cache/benchmarks", corpus: str | None = None
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Runs the public comparison, optionally restricted to one corpus key."""
     corpus = validate_public_corpus_key(corpus)
     import tempfile
@@ -485,7 +470,7 @@ def run_public_benchmark(
     paths = ensure_public_corpus(cache_dir=cache_dir, corpus_keys=[corpus] if corpus else None)
     ingestor = DocumentIngestor()
 
-    strategy_totals: dict[str, dict[str, Any]] = {
+    strategy_totals: dict[str, dict[str, object]] = {
         name: {"ev_hits": 0, "rank1_hits": 0, "mrr_sum": 0.0, "latencies": [], "misses": []}
         for name in (
             "BM25-Only (Lexical)",
@@ -495,7 +480,7 @@ def run_public_benchmark(
         )
     }
 
-    corpus_summaries: list[dict[str, Any]] = []
+    corpus_summaries: list[dict[str, object]] = []
     total_queries = 0
     orig_chroma_dir = settings.CHROMA_DB_DIR
 
@@ -577,7 +562,7 @@ def run_public_benchmark(
     }
 
 
-def compare_retrieval_strategies(pdf_path: str, top_k: int = 4) -> dict[str, Any]:
+def compare_retrieval_strategies(pdf_path: str, top_k: int = 4) -> dict[str, object]:
     """Benchmarks Dense-Only vs Static Hybrid vs Adaptive Hybrid + FlashRank on real PDF chunks."""
     from langchain_classic.retrievers import EnsembleRetriever
 
@@ -613,7 +598,7 @@ def compare_retrieval_strategies(pdf_path: str, top_k: int = 4) -> dict[str, Any
         ("Adaptive Hybrid + FlashRank", adaptive_flashrank, True),
     ]
 
-    summary: dict[str, Any] = {
+    summary: dict[str, object] = {
         "document": pdf_path,
         "pages": len(docs),
         "chunks": len(chunks),
@@ -661,7 +646,7 @@ def compare_retrieval_strategies(pdf_path: str, top_k: int = 4) -> dict[str, Any
     return summary
 
 
-def _json_safe(value: Any) -> Any:
+def _json_safe(value: object) -> object:
     """Represent unavailable numeric results as JSON null without changing the report."""
     if isinstance(value, float) and not math.isfinite(value):
         return None
@@ -675,13 +660,13 @@ def _json_safe(value: Any) -> Any:
 BENCHMARK_SCHEMA_PATH = Path(__file__).resolve().parent / "schemas" / "benchmark_schema.json"
 
 
-def validate_benchmark_dataset(payload: Any) -> list[dict[str, Any]]:
+def validate_benchmark_dataset(payload: object) -> list[dict[str, object]]:
     """Validates an evaluation Q&A dataset against src/schemas/benchmark_schema.json constraints."""
     if not isinstance(payload, list) or not payload:
         raise ValueError("Questions file must contain a non-empty JSON array of Q&A objects.")
 
     allowed_keys = {"question", "ground_truth", "expected_terms", "expected_page"}
-    validated: list[dict[str, Any]] = []
+    validated: list[dict[str, object]] = []
     for idx, item in enumerate(payload):
         if not isinstance(item, dict):
             raise ValueError(f"Question entry at index {idx} must be a JSON object.")
@@ -697,7 +682,7 @@ def validate_benchmark_dataset(payload: Any) -> list[dict[str, Any]]:
         if not isinstance(ground_truth, str):
             raise ValueError(f"Question entry at index {idx} has non-string 'ground_truth'.")
 
-        normalized: dict[str, Any] = {"question": question.strip(), "ground_truth": ground_truth.strip()}
+        normalized: dict[str, object] = {"question": question.strip(), "ground_truth": ground_truth.strip()}
 
         if "expected_terms" in item:
             terms = item["expected_terms"]
@@ -778,7 +763,7 @@ def main():
     if args.corpus is not None and args.suite != "public":
         parser.error(f"--corpus requires --suite public. Valid corpora: {', '.join(sorted(PUBLIC_BENCHMARK_CORPORA))}")
 
-    def maybe_write_markdown(payload: dict[str, Any]) -> None:
+    def maybe_write_markdown(payload: dict[str, object]) -> None:
         if args.markdown is None:
             return
         print(f"Markdown table written to: {write_markdown_table(args.markdown, payload)}")

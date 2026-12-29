@@ -13,10 +13,11 @@ jobs:
   stale-assignments:
     name: Check Inactive Issue Assignments
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Nudge or release stale assigned issues
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const owner = context.repo.owner;

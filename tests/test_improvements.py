@@ -20,6 +20,47 @@ def test_load_text_document(tmp_path):
     assert docs[0].metadata["format"] == "txt"
 
 
+def test_load_text_document_with_utf8_bom(tmp_path):
+    txt_file = tmp_path / "bom_notes.txt"
+    txt_file.write_bytes(b"\xef\xbb\xbfHello BOM world.\nSecond line of text.")
+
+    ingestor = DocumentIngestor()
+    docs = ingestor.load_document(str(txt_file))
+    assert len(docs) == 1
+    assert docs[0].page_content.startswith("Hello BOM world.")
+    assert "\ufeff" not in docs[0].page_content
+
+    chunks = ingestor.chunk_documents(docs)
+    assert len(chunks) >= 1
+    assert chunks[0].page_content.startswith("Hello BOM world.")
+    assert all("\ufeff" not in chunk.page_content for chunk in chunks)
+
+
+def test_load_text_document_bom_only_returns_empty(tmp_path):
+    txt_file = tmp_path / "bom_empty.txt"
+    txt_file.write_bytes(b"\xef\xbb\xbf   \n")
+
+    ingestor = DocumentIngestor()
+    assert ingestor.load_document(str(txt_file)) == []
+
+
+def test_demo_corpus_five_documents_ingest_and_chunk():
+    from pathlib import Path
+
+    corpus_dir = Path(__file__).resolve().parents[1] / "data" / "demo_corpus"
+    doc_files = sorted(p for p in corpus_dir.glob("0*.md"))
+    assert len(doc_files) == 5
+
+    ingestor = DocumentIngestor()
+    docs = ingestor.load_documents([str(p) for p in doc_files])
+    assert len(docs) == 5
+    assert {doc.metadata["source_file"] for doc in docs} == {p.name for p in doc_files}
+
+    chunks = ingestor.chunk_documents(docs)
+    assert len(chunks) >= 5
+    assert {chunk.metadata["source_file"] for chunk in chunks} == {p.name for p in doc_files}
+
+
 def test_load_pdf_rejects_empty_file(tmp_path):
     empty = tmp_path / "empty.pdf"
     empty.write_bytes(b"")
@@ -251,6 +292,67 @@ def test_hybrid_flashrank_retriever_blends_rrf_prior_and_ce_score():
     assert len(out) == 2
     assert out[0].page_content == d0.page_content  # RRF prior boosts Rank #1 exact candidate above d1
     assert out[0].metadata["relevance_score"] > out[1].metadata["relevance_score"]
+
+
+@pytest.mark.parametrize(
+    ("input_order", "top_n", "expected"),
+    [
+        (["A", "B", "H"], 3, ["H", "A", "B"]),
+        (["B", "A", "H"], 3, ["H", "B", "A"]),
+        (["B", "A", "H"], 2, ["H", "B"]),
+    ],
+)
+def test_hybrid_flashrank_retriever_preserves_ties(input_order, top_n, expected):
+    from langchain_core.documents import Document
+
+    from src.retriever import HybridFlashrankRetriever
+
+    scores = {"A": 0.5, "B": 0.5, "H": 0.9}
+    ensemble = MagicMock()
+    ensemble.invoke.return_value = [Document(id=key, page_content=key) for key in input_order]
+    compressor = MagicMock()
+    compressor.compress_documents.return_value = [
+        Document(id=key, page_content=key, metadata={"relevance_score": scores[key]}) for key in input_order
+    ]
+
+    # Disable the rank prior so equal model scores remain tied after blending.
+    retriever = HybridFlashrankRetriever(
+        base_retriever=ensemble, base_compressor=compressor, rerank_weight=1.0, top_n=top_n
+    )
+    results = retriever.invoke("query")
+
+    assert [doc.id for doc in results] == expected
+    assert [doc.metadata["relevance_score"] for doc in results] == [scores[key] for key in expected]
+
+
+@pytest.mark.parametrize(
+    "equal_scores",
+    [
+        [0.5, 0.5, 0.5],
+        [0.0, 0.0],
+        [-1.5, -1.5, -1.5],
+        [42.0],
+    ],
+)
+def test_normalize_scores_all_equal_returns_zeros(equal_scores):
+    """Equal input scores have zero span and map safely to 0.0 in [0.0, 1.0]."""
+    import math
+
+    from src.retriever import normalize_scores
+
+    normalized = normalize_scores(equal_scores)
+
+    assert len(normalized) == len(equal_scores)
+    assert all(math.isfinite(val) and 0.0 <= val <= 1.0 for val in normalized)
+    assert normalized == [0.0] * len(equal_scores)
+
+
+def test_normalize_scores_varied_and_empty():
+    from src.retriever import normalize_scores
+
+    assert normalize_scores([]) == []
+    assert normalize_scores([1.0, 3.0, 5.0]) == pytest.approx([0.0, 0.5, 1.0])
+    assert normalize_scores([-2.0, 0.0, 2.0]) == pytest.approx([0.0, 0.5, 1.0])
 
 
 def test_load_docx_and_xlsx_documents(tmp_path):
@@ -664,3 +766,14 @@ def test_ingestion_error_raised_on_invalid_inputs(tmp_path):
     bad_docx.write_bytes(b"not a zip")
     with pytest.raises(IngestionError, match="Failed to parse document"):
         DocumentIngestor().load_document(str(bad_docx))
+
+
+def test_active_model_name_trims_configured_spaces(monkeypatch):
+    from src.config import Settings
+
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setenv("LLM_MODEL", "  llama-3.1 8b  ")
+    monkeypatch.setenv("GROQ_MODEL", "  groq-model  ")
+    assert Settings().active_model_name == "llama-3.1 8b"
+    monkeypatch.setenv("LLM_MODEL", "   ")
+    assert Settings().active_model_name == "groq-model"

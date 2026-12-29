@@ -1,5 +1,6 @@
 from unittest.mock import MagicMock
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
@@ -13,6 +14,69 @@ from src.llm_providers import OpenAICompatibleChatModel, _parse_sse_delta
 from src.pipeline import RAGPipeline
 
 client = TestClient(app)
+
+
+@pytest.mark.parametrize("status", [429, 500, 502, 503, 504, 400, 401, 404])
+def test_llm_retryable_http_status(status):
+    request = httpx.Request("POST", "https://example.test/chat/completions")
+    response = httpx.Response(status, request=request)
+    error = httpx.HTTPStatusError("error", request=request, response=response)
+    assert OpenAICompatibleChatModel._is_retryable(error) is (status in {429, 500, 502, 503, 504})
+
+
+def test_llm_retryable_transport_and_other_errors():
+    assert OpenAICompatibleChatModel._is_retryable(httpx.ConnectError("offline"))
+    assert not OpenAICompatibleChatModel._is_retryable(ValueError("invalid"))
+
+
+def test_llm_generation_recovers_after_transient_failures(monkeypatch):
+    request = httpx.Request("POST", "https://example.test/chat/completions")
+    response = httpx.Response(503, request=request)
+    error = httpx.HTTPStatusError("unavailable", request=request, response=response)
+    client_mock = MagicMock()
+    client_mock.post.side_effect = [
+        error,
+        httpx.ConnectError("offline"),
+        httpx.Response(
+            200,
+            request=request,
+            json={"choices": [{"message": {"content": "recovered"}}]},
+        ),
+    ]
+    sleep_mock = MagicMock()
+    monkeypatch.setattr("src.llm_providers._get_pooled_sync_client", lambda _: client_mock)
+    monkeypatch.setattr("src.llm_providers.sleep", sleep_mock)
+    model = OpenAICompatibleChatModel(
+        model_name="test",
+        base_url="https://example.test",
+        max_retries=2,
+    )
+
+    result = model._generate([HumanMessage(content="hello")])
+
+    assert result.generations[0].message.content == "recovered"
+    assert client_mock.post.call_count == 3
+    assert [call.args[0] for call in sleep_mock.call_args_list] == [0.4, 0.8]
+
+
+def test_llm_generation_does_not_retry_unauthorized(monkeypatch):
+    request = httpx.Request("POST", "https://example.test/chat/completions")
+    client_mock = MagicMock()
+    client_mock.post.return_value = httpx.Response(401, request=request)
+    sleep_mock = MagicMock()
+    monkeypatch.setattr("src.llm_providers._get_pooled_sync_client", lambda _: client_mock)
+    monkeypatch.setattr("src.llm_providers.sleep", sleep_mock)
+    model = OpenAICompatibleChatModel(
+        model_name="test",
+        base_url="https://example.test",
+        max_retries=2,
+    )
+
+    with pytest.raises(httpx.HTTPStatusError) as exc:
+        model._generate([HumanMessage(content="hello")])
+    assert exc.value.response.status_code == 401
+    assert client_mock.post.call_count == 1
+    sleep_mock.assert_not_called()
 
 
 def test_public_hybrid_rag_namespace_and_cli_version(capsys, tmp_path, monkeypatch):
@@ -352,6 +416,7 @@ def test_hybrid_rag_http_client_sync_and_async():
             return httpx.Response(200, json={"question": "Rev?", "answer": "$12.5M [Page 1].", "doc_id": "d1"})
         if request.url.path == "/stream":
             sse_body = 'data: {"token": "Hello "}\n\ndata: {"token": "world"}\n\ndata: [DONE]\n\n'
+            sse_body += 'data: {"token": "ignored"}\n\n'
             return httpx.Response(200, content=sse_body.encode("utf-8"), headers={"content-type": "text/event-stream"})
         return httpx.Response(404)
 
@@ -368,18 +433,21 @@ def test_hybrid_rag_http_client_sync_and_async():
         assert "".join(e["token"] for e in events) == "Hello world"
 
     async def _run_async():
-        async with AsyncHybridRAGClient(
-            base_url="http://testserver",
-            api_token="secret_tok",
-            client=httpx.AsyncClient(transport=transport),
-        ) as ac:
-            res = await ac.query("Rev?", doc_id="d1")
-            assert res["doc_id"] == "d1"
-            chunks = [ev["token"] async for ev in ac.stream("Hi?", doc_id="d1")]
-            assert "".join(chunks) == "Hello world"
+        async with httpx.AsyncClient(transport=transport) as external:
+            async with AsyncHybridRAGClient(
+                base_url="http://testserver",
+                api_token="secret_tok",
+                client=external,
+            ) as ac:
+                res = await ac.query("Rev?", doc_id="d1")
+                assert res["doc_id"] == "d1"
+                assert [ev async for ev in ac.stream("Hi?", doc_id="d1")] == [
+                    {"token": "Hello "},
+                    {"token": "world"},
+                ]
+            assert not external.is_closed
 
     asyncio.run(_run_async())
-
 
 
 def _mock_query_pipeline(monkeypatch, docs):
@@ -387,6 +455,8 @@ def _mock_query_pipeline(monkeypatch, docs):
     from unittest.mock import MagicMock
 
     pipeline = MagicMock()
+    pipeline.doc_id = "test_doc_id"
+    pipeline.last_retrieval_meta = {}
     pipeline.retrieve_chunks.return_value = docs
     pipeline.stream_answer.return_value = iter(["Answer ", "[1]"])
     seen = {}
@@ -430,19 +500,17 @@ def test_cli_query_filter_file_json(monkeypatch, capsys):
         ]
     )
     assert rc == 0
-    assert seen["documents"] == [os.path.abspath("docs/a.pdf")]
-    pipeline.retrieve_chunks.assert_called_once_with(
-        "What?", doc_filter=["a.pdf", "b.pdf"]
-    )
+    assert seen["documents"] == os.path.abspath("docs/a.pdf")
+    pipeline.retrieve_chunks.assert_called_once_with("What?", doc_filter=["a.pdf", "b.pdf"])
     pipeline.stream_answer.assert_called_once_with("What?", [doc])
     payload = json.loads(capsys.readouterr().out)
     assert payload["answer"] == "Answer [1]"
     assert payload["sources"] == [
         {
-            "source_file": "a.pdf",
-            "page_number": 2,
-            "relevance_score": 0.91,
-            "content": "Policy text",
+            "file": "a.pdf",
+            "page": 2,
+            "score": 0.91,
+            "text": "Policy text",
         }
     ]
     assert payload["citation_verification"]["verified"] is True
@@ -454,9 +522,7 @@ def test_cli_query_filter_file_empty_json(monkeypatch, capsys):
     from hybrid_rag import cli
 
     pipeline, _seen, _doc = _mock_query_pipeline(monkeypatch, [])
-    rc = cli.main(
-        ["query", "a.pdf", "-q", "What?", "--filter-file", "a.pdf", "--json"]
-    )
+    rc = cli.main(["query", "a.pdf", "-q", "What?", "--filter-file", "a.pdf", "--json"])
     assert rc == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["sources"] == []
@@ -469,13 +535,11 @@ def test_cli_query_filter_file_text_sources(monkeypatch, capsys):
 
     pipeline, _seen, doc = _mock_query_pipeline(monkeypatch, [])
     pipeline.retrieve_chunks.return_value = [doc]
-    rc = cli.main(
-        ["query", "a.pdf", "-q", "What?", "--filter-file", "a.pdf"]
-    )
+    rc = cli.main(["query", "a.pdf", "-q", "What?", "--filter-file", "a.pdf"])
     assert rc == 0
     out = capsys.readouterr().out
     assert "Answer [1]" in out
-    assert "- a.pdf (page 2)" in out
+    assert "Sources: a.pdf#p2" in out
 
 
 def test_cli_query_parser_filter_file_defaults():
@@ -485,10 +549,85 @@ def test_cli_query_parser_filter_file_defaults():
     args = parser.parse_args(["query", "a.pdf", "-q", "What?"])
     assert not args.filter_files
     assert args.json is False
-    args = parser.parse_args(
-        ["query", "a.pdf", "-q", "What?", "--filter-file", "a.pdf"]
-    )
+    args = parser.parse_args(["query", "a.pdf", "-q", "What?", "--filter-file", "a.pdf"])
     assert args.filter_files == ["a.pdf"]
+
+
+def test_hybrid_rag_http_client_compare_delete_and_health_requests():
+    import json
+
+    from hybrid_rag import HybridRAGClient
+
+    targets = [{"label": "Groq", "provider": "groq", "model": "llama-3.1-8b-instant"}]
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["Authorization"] == "Bearer test-token"
+        if request.url.path == "/health":
+            assert request.method == "GET"
+            return httpx.Response(200, json={"status": "ready"})
+        if request.url.path == "/compare":
+            assert request.method == "POST"
+            assert request.headers["content-type"] == "application/json"
+            assert json.loads(request.content) == {
+                "question": "Compare revenue?",
+                "doc_id": "doc-1",
+                "document_path": None,
+                "targets": targets,
+            }
+            return httpx.Response(200, json={"question": "Compare revenue?", "comparisons": []})
+        assert request.method == "DELETE"
+        assert request.url.path == "/documents/doc-1"
+        return httpx.Response(200, json={"doc_id": "doc-1", "deleted": True})
+
+    with httpx.Client(transport=httpx.MockTransport(_handler)) as client:
+        sdk = HybridRAGClient(base_url="http://testserver", api_token="test-token", client=client)
+        assert sdk.health() == {"status": "ready"}
+        assert sdk.compare("Compare revenue?", targets, doc_id="doc-1") == {
+            "question": "Compare revenue?",
+            "comparisons": [],
+        }
+        assert sdk.delete_document("doc-1") == {"doc_id": "doc-1", "deleted": True}
+
+
+@pytest.mark.parametrize(
+    ("operation", "expected_method", "expected_path"),
+    [
+        (lambda sdk: sdk.health(), "GET", "/health"),
+        (lambda sdk: sdk.compare("Compare revenue?", []), "POST", "/compare"),
+        (lambda sdk: sdk.delete_document("doc-1"), "DELETE", "/documents/doc-1"),
+    ],
+)
+def test_hybrid_rag_http_client_propagates_http_status_errors(operation, expected_method, expected_path):
+    from hybrid_rag import HybridRAGClient
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == expected_method
+        assert request.url.path == expected_path
+        return httpx.Response(503, json={"detail": "Service unavailable"})
+
+    with httpx.Client(transport=httpx.MockTransport(_handler)) as client:
+        sdk = HybridRAGClient(base_url="http://testserver", client=client)
+        with pytest.raises(httpx.HTTPStatusError, match="503"):
+            operation(sdk)
+
+
+def test_async_sdk_closes_its_own_client():
+    import asyncio
+    from unittest.mock import patch
+
+    from hybrid_rag import AsyncHybridRAGClient
+
+    async def run():
+        owned = httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"status": "ok"})))
+        with patch("hybrid_rag.client.httpx.AsyncClient", return_value=owned):
+            async with AsyncHybridRAGClient(base_url="http://testserver") as sdk:
+                assert await sdk.health() == {"status": "ok"}
+                assert not owned.is_closed
+            assert owned.is_closed
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "abc"])
 def test_cli_query_rejects_invalid_timeout(value, capsys):
     with pytest.raises(SystemExit) as exc:
@@ -709,4 +848,3 @@ def test_openai_compatible_headers_add_authorization_only_with_api_key():
 
     assert "Authorization" not in without_key._headers()
     assert with_key._headers()["Authorization"] == "Bearer test-key"
-

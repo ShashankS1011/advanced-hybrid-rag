@@ -323,6 +323,10 @@ def readiness_check():
             "chromadb": {"status": "ok" if chroma_ok else "error", "detail": chroma_detail},
             "llm": {"status": "ok" if llm_ok else "error", "detail": llm_detail},
         },
+        "backends": {
+            "vector": settings.VECTOR_BACKEND,
+            "reranker": settings.RERANKER_BACKEND,
+        },
     }
     return JSONResponse(status_code=200 if is_ready else 503, content=payload)
 

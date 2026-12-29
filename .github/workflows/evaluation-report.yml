@@ -1,0 +1,51 @@
+name: Scheduled Evaluation Report
+
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scheduled-evaluation-report
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    name: Deterministic retrieval evaluation
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install --no-cache-dir -r requirements.txt
+
+      # Deterministic comparison only. No API key is needed or used.
+      - name: Run retrieval comparison
+        run: python -m src.evaluate --compare --pdf data/financial_report.pdf --top-k 4 --output comparison.json
+
+      - name: Summarize and check the recall floor
+        run: python scripts/summarize_evaluation.py --input comparison.json --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload evaluation report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: scheduled-evaluation-report
+          path: comparison.json
+          if-no-files-found: ignore
+          retention-days: 30

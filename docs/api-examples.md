@@ -108,6 +108,113 @@ with httpx.Client(base_url="http://localhost:8000", timeout=60.0) as client:
                 print("\nError:", event["error"])
 ```
 
+### 4. Handling a Stream That Ends Early (`/stream`)
+
+If the network drops or the server restarts mid-response, the SSE stream can close before the `[DONE]` sentinel arrives. Track completion explicitly so client code can warn the user instead of treating a partial response as final:
+
+```python
+import json
+import httpx
+
+payload = {
+    "question": "Summarize the operational risks for FY2026.",
+    "document_path": "financial_report.pdf",
+    "chat_history": [],
+}
+
+completed = False
+with httpx.Client(base_url="http://localhost:8000", timeout=60.0) as client:
+    try:
+        with client.stream("POST", "/stream", json=payload) as resp:
+            resp.raise_for_status()
+            for line in resp.iter_lines():
+                if not line or not line.startswith("data: "):
+                    continue
+                raw = line[6:].strip()
+                if raw == "[DONE]":
+                    completed = True  # Stream finished normally
+                    break
+                event = json.loads(raw)
+                if "token" in event:
+                    print(event["token"], end="", flush=True)
+                elif "sources" in event:
+                    print("\n\nSources:", event["sources"])
+                elif "error" in event:
+                    print("\nError:", event["error"])
+    except httpx.HTTPError as exc:
+        print(f"\nConnection interrupted: {exc}")
+
+# Early-ending branch: stream closed without the [DONE] completion signal
+if not completed:
+    print("\n[Warning] Stream ended early without a completion signal; the answer above may be incomplete.")
+```
+
+### 5. Listing and Deleting Ingestion Jobs (`/jobs`)
+
+Inspect tracked background ingestion jobs with `GET /jobs` and remove finished job records with `DELETE /jobs/{job_id}`:
+
+```python
+import httpx
+
+BASE_URL = "http://localhost:8000"
+HEADERS = {}  # Optional: {"Authorization": "Bearer your-token"}
+
+with httpx.Client(base_url=BASE_URL, headers=HEADERS, timeout=30.0) as client:
+    # 1. List tracked ingestion jobs (newest first)
+    jobs = client.get("/jobs").json()
+    print("Tracked jobs:", jobs)
+
+    # 2. Delete a finished job by its job_id
+    if jobs:
+        job_id = jobs[0]["job_id"]
+        delete_resp = client.delete(f"/jobs/{job_id}")
+        if delete_resp.status_code == 200:
+            print("Deleted:", delete_resp.json())
+        elif delete_resp.status_code == 404:
+            print("Missing job:", delete_resp.json())
+        elif delete_resp.status_code == 409:
+            print("Job still active:", delete_resp.json())
+```
+
+Sample `GET /jobs` response (`200 OK`):
+
+```json
+[
+  {
+    "job_id": "job_9f3c2a1b4e5d",
+    "status": "completed",
+    "files": ["financial_report.pdf"],
+    "doc_id": "a1b2c3d4e5f6",
+    "filename": "financial_report.pdf",
+    "pages": 12,
+    "chunks": 48,
+    "error": null,
+    "created_at": 1766800000.0,
+    "updated_at": 1766800002.5
+  }
+]
+```
+
+Sample `DELETE /jobs/{job_id}` response (`200 OK`):
+
+```json
+{
+  "job_id": "job_9f3c2a1b4e5d",
+  "deleted": true,
+  "detail": "Job 'job_9f3c2a1b4e5d' deleted from tracking history."
+}
+```
+
+If `job_id` does not exist (or has already expired after `MAX_JOB_AGE_SECONDS`), `DELETE /jobs/{job_id}` returns `404 Not Found`:
+
+```json
+{
+  "detail": "Job 'job_missing' not found."
+}
+```
+
+If the job is still `queued` or `processing`, `DELETE /jobs/{job_id}` returns `409 Conflict` until it reaches `completed` or `failed`.
+
 ---
 
 ## JavaScript / TypeScript (`fetch` SSE Reader)

@@ -1,0 +1,44 @@
+name: Pull Request Size Labels
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: pr-size-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  label-size:
+    name: Label pull request size
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Base branch only. Pull request code is never checked out or run,
+      # which keeps pull_request_target safe for fork pull requests.
+      - name: Check out base branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+
+      - name: Apply size label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          ADDITIONS: ${{ github.event.pull_request.additions }}
+          DELETIONS: ${{ github.event.pull_request.deletions }}
+        run: |
+          label="$(python3 scripts/automation_rules.py size --additions "$ADDITIONS" --deletions "$DELETIONS" | python3 -c 'import json,sys; print(json.load(sys.stdin)["label"])')"
+          for name in "size/XS" "size/S" "size/M" "size/L" "size/XL"; do
+            gh label create "$name" --color "ededed" --description "Pull request size" --force >/dev/null 2>&1 || true
+            if [ "$name" != "$label" ]; then
+              gh pr edit "$PR_NUMBER" --remove-label "$name" >/dev/null 2>&1 || true
+            fi
+          done
+          gh pr edit "$PR_NUMBER" --add-label "$label"

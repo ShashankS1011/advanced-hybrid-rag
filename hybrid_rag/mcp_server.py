@@ -18,7 +18,10 @@ MCP_PROTOCOL_VERSION = "2024-11-05"
 _TOOL_DEFINITIONS = [
     {
         "name": "list_documents",
-        "description": "List active documents and chunk/page metrics loaded in the Hybrid RAG MCP workspace.",
+        "description": (
+            "List active documents, chunk/page metrics, and non-sensitive retrieval configuration "
+            "loaded in the Hybrid RAG MCP workspace."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {},
@@ -94,6 +97,10 @@ class HybridRAGMCPServer:
             "documents": [os.path.basename(str(p)) for p in paths],
             "pages": self.pipeline.metrics.get("document_pages", 0),
             "chunks": self.pipeline.metrics.get("chunks_created", 0),
+            "provider": settings.LLM_PROVIDER,
+            "vector_backend": settings.VECTOR_BACKEND,
+            "reranker_backend": settings.RERANKER_BACKEND,
+            "rerank_top_n": settings.RERANK_TOP_N,
         }
 
     def _tool_query_documents(self, arguments: dict[str, Any]) -> dict[str, Any]:

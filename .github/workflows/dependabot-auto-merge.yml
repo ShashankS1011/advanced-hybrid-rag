@@ -12,6 +12,7 @@ jobs:
   dependabot:
     name: Auto-Approve & Enable Auto-Merge for Safe Updates
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     if: github.actor == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository
 
     steps:

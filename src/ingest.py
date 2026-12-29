@@ -360,7 +360,7 @@ class DocumentIngestor:
 
         doc_hash = compute_file_hash(resolved_path)
         try:
-            content = path.read_text(encoding="utf-8")
+            content = path.read_text(encoding="utf-8-sig")
         except UnicodeDecodeError:
             content = path.read_text(encoding="latin-1")
 

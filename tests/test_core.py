@@ -36,6 +36,33 @@ def test_settings_validate_ranges():
         Settings(TEMPERATURE=-0.5)
 
 
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("CHUNK_OVERLAP", 1000),
+        ("TEMPERATURE", -0.01),
+        ("TEMPERATURE", 2.01),
+        ("API_RATE_LIMIT_RPM", -1),
+        ("CACHE_SEMANTIC_THRESHOLD", -0.01),
+        ("CACHE_SEMANTIC_THRESHOLD", 1.01),
+    ],
+)
+def test_settings_reject_invalid_boundaries(monkeypatch, name, value):
+    monkeypatch.setenv(name, str(value))
+    monkeypatch.setenv("CHUNK_SIZE", "1000")
+    with pytest.raises(ValueError, match=name):
+        Settings()
+
+
+@pytest.mark.parametrize("provider", ["groq", "ollama", "openai_compatible"])
+@pytest.mark.parametrize("override", ["custom-model", ""])
+def test_settings_active_model_selection(monkeypatch, provider, override):
+    monkeypatch.setenv("LLM_PROVIDER", provider)
+    monkeypatch.setenv("LLM_MODEL", override)
+    monkeypatch.setenv("GROQ_MODEL", "groq-default")
+    assert Settings().active_model_name == (override or "groq-default")
+
+
 def test_document_ingestor_chunks_and_tags_metadata():
     ingestor = DocumentIngestor(chunk_size=40, chunk_overlap=10)
     documents = [
@@ -134,6 +161,46 @@ def test_bm25_adapter_returns_empty_on_zero_match():
     # Search for term completely absent from documents
     results = retriever.invoke("zebra elephant rhinoceros")
     assert results == []
+
+
+def test_bm25_tokenization_punctuation_numbers_and_versions():
+    # Plain punctuation is stripped to lowercase word tokens
+    assert BM25RetrieverAdapter._tokenize("Hello, world! (test)") == ["hello", "world", "test"]
+
+    # Decimals, currency metrics, and percentages preserve both metric/compound and base tokens
+    assert BM25RetrieverAdapter._tokenize("Margin grew 12.5% to $1.2m.") == [
+        "12.5%",
+        "$1.2m",
+        "12.5%",
+        "1.2m",
+        "margin",
+        "grew",
+        "12",
+        "5",
+        "to",
+        "1",
+        "2m",
+    ]
+
+    # Version strings and ISO dates retain compound tokens alongside split base tokens
+    version_text = "Release v1.4.4 on 2025-12-25."
+    expected_version_tokens = [
+        "v1.4.4",
+        "2025-12-25",
+        "release",
+        "v1",
+        "4",
+        "4",
+        "on",
+        "2025",
+        "12",
+        "25",
+    ]
+    assert BM25RetrieverAdapter._tokenize(version_text) == expected_version_tokens
+    assert BM25RetrieverAdapter._tokenize(version_text) == BM25RetrieverAdapter._tokenize(version_text.upper())
+
+    retriever = BM25RetrieverAdapter([Document(page_content=version_text)], k=1)
+    assert [doc.page_content for doc in retriever.invoke("v1.4.4")] == [version_text]
 
 
 def test_bm25_index_persists_as_json_and_reloads_identical_rankings(tmp_path, monkeypatch):

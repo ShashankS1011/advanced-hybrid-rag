@@ -14,6 +14,7 @@ jobs:
   release:
     name: Verify & Publish GitHub Release
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -90,6 +91,7 @@ jobs:
     needs: release
     if: vars.ENABLE_PYPI_PUBLISH == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     environment:
       name: pypi
       url: https://pypi.org/p/advanced-hybrid-rag
@@ -111,6 +113,7 @@ jobs:
     needs: publish-pypi
     if: vars.ENABLE_PYPI_PUBLISH == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
 

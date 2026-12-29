@@ -1,0 +1,14 @@
+[
+  "aclose",
+  "close",
+  "compare",
+  "delete_document",
+  "delete_job",
+  "get_job",
+  "get_page_preview",
+  "health",
+  "list_jobs",
+  "query",
+  "stream",
+  "upload"
+]

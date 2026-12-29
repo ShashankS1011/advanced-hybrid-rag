@@ -28,6 +28,38 @@ def test_evaluate_empty_test_cases():
     assert report.context_coverage == 0.0
 
 
+def test_evaluate_propagates_generation_error_instead_of_scoring_reference():
+    pipe = MagicMock()
+    pipe.retrieve_chunks.return_value = [Document(page_content="Unrelated.", metadata={"page_number": 1})]
+    pipe._format_docs.return_value = "[Page 1 - report.pdf]\nUnrelated."
+    pipe.stream_answer.side_effect = TimeoutError("generation timed out")
+
+    with pytest.raises(TimeoutError, match="generation timed out"):
+        evaluate_rag_pipeline(pipe, [{"question": "What was revenue?", "ground_truth": "Revenue was $12.5M."}])
+
+
+def test_single_suite_interrupted_stream_does_not_publish_partial_report(tmp_path, monkeypatch):
+    def interrupted():
+        yield "Partial answer"
+        raise TimeoutError("stream interrupted")
+
+    pipe = MagicMock()
+    pipe.retrieve_chunks.return_value = [Document(page_content="First answer.", metadata={"page_number": 1})]
+    pipe._format_docs.return_value = "[Page 1 - report.pdf]\nFirst answer."
+    pipe.stream_answer.side_effect = [iter(["First answer [Page 1]."]), interrupted()]
+    monkeypatch.setattr("src.pipeline.RAGPipeline", lambda pdf: pipe)
+    output = tmp_path / "report.json"
+    output.write_text("{}", encoding="utf-8")
+    markdown = tmp_path / "report.md"
+    monkeypatch.setattr("sys.argv", ["src.evaluate", "--output", str(output), "--markdown", str(markdown)])
+
+    with pytest.raises(TimeoutError, match="stream interrupted"):
+        eval_main()
+
+    assert output.read_text(encoding="utf-8") == "{}"
+    assert not markdown.exists()
+
+
 def test_evaluate_handles_missing_ragas_gracefully(monkeypatch):
     import builtins
 
@@ -249,6 +281,27 @@ def test_write_markdown_table_returns_the_path(tmp_path):
 
     assert written == target
     assert written.read_text(encoding="utf-8").startswith("| Metric | Value |")
+
+
+@pytest.mark.parametrize("tag", ["[Page 10]", "[Page 10 - report.pdf]"])
+def test_citation_requires_an_exact_page_number(tag: str) -> None:
+    contexts = [f"{tag} Revenue grew."]
+    answer = "Revenue grew [Page 1]. Revenue grew [Page 10]."
+
+    assert compute_citation_score(answer, contexts) == 0.5
+    assert compute_citation_score(answer, contexts, per_page_check=True) == 0.5
+    missing = compute_citation_precision(answer, contexts)["mismatched_citations"]
+    assert [(item["page"], item["reason"]) for item in missing] == [(1, "page_not_in_context")]
+
+
+def test_citation_with_brackets_in_source_filename() -> None:
+    doc = Document(page_content="Revenue grew 12%.", metadata={"page_number": 10, "source_file": "report [draft].pdf"})
+    contexts = [object.__new__(RAGPipeline)._format_docs([doc])]
+
+    assert compute_citation_score("Revenue grew 12% [Page 10].", contexts) == 1.0
+    assert compute_citation_score("Revenue grew 12% [Page 10].", contexts, per_page_check=True) == 1.0
+    assert compute_citation_score("Revenue grew 99% [Page 10].", contexts, per_page_check=True) == 0.0
+    assert doc.metadata["source_file"] == "report [draft].pdf"
 
 
 def test_compute_citation_precision_detects_page_content_mismatch():

@@ -1,0 +1,1 @@
+{"max_cost_usd":0.01,"price_per_million":{"input":0.59,"output":0.79},"prompts":{"answer":{"text":"Answer using only the supplied passages and cite every claim.","expected_output_tokens":300,"max_tokens":400},"rewrite":{"text":"Rewrite the question for retrieval.","expected_output_tokens":80,"max_tokens":120}}}
