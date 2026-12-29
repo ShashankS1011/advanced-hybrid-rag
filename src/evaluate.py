@@ -505,7 +505,7 @@ def run_public_benchmark(
     ingestor = DocumentIngestor()
 
     strategy_totals: dict[str, dict[str, object]] = {
-        name: {"ev_hits": 0, "rank1_hits": 0, "mrr_sum": 0.0, "latencies": [], "misses": []}
+        name: {"ev_hits": 0, "rank1_hits": 0, "mrr_sum": 0.0, "ndcg_scores": [], "latencies": [], "misses": []}
         for name in (
             "BM25-Only (Lexical)",
             "Dense-Only (Chroma)",
@@ -567,6 +567,7 @@ def run_public_benchmark(
                         bucket["ev_hits"] += int(ev_hit)
                         bucket["rank1_hits"] += int(rr == 1.0)
                         bucket["mrr_sum"] += rr
+                        bucket["ndcg_scores"].append(_query_ndcg(hits, chunks, item, top_k))
                         bucket["latencies"].append(elapsed_ms)
                         if not ev_hit:
                             bucket["misses"].append({"corpus": corpus_key, "question": q})
@@ -581,6 +582,7 @@ def run_public_benchmark(
                 "evidence_recall": round(bucket["ev_hits"] / total_queries, 4),
                 "rank1_hit_rate": round(bucket["rank1_hits"] / total_queries, 4),
                 "mrr": round(bucket["mrr_sum"] / total_queries, 4),
+                "ndcg": round(sum(bucket["ndcg_scores"]) / total_queries, 4),
                 "avg_latency_ms": round(sum(bucket["latencies"]) / len(bucket["latencies"]), 2),
                 "missed_queries": len(bucket["misses"]),
                 "misses": bucket["misses"],
