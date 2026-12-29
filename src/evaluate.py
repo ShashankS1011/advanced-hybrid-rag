@@ -71,6 +71,8 @@ def format_markdown_table(report: dict[str, object]) -> str:
     for row in results:
         cells = [_markdown_cell(row.get(key), formatter) for key, _, formatter in columns]
         lines.append("| " + " | ".join(cells) + " |")
+    if report.get("grading_scale"):
+        lines.extend(["", f"nDCG grading scale: {report['grading_scale']}"])
     return "\n".join(lines)
 
 
@@ -418,6 +420,9 @@ def evaluate_rag_pipeline(
     return report
 
 
+GRADING_SCALE = "0 = not relevant, 1 = related, 2 = relevant, 3 = best answer (yes/no matches count as 1)"
+
+
 def _dcg(grades: list[int], k: int) -> float:
     """Sums the discounted gain of the first k grades."""
     total = 0.0
@@ -591,6 +596,7 @@ def run_public_benchmark(
 
     return {
         "suite": "public",
+        "grading_scale": GRADING_SCALE,
         "top_k": top_k,
         "total_queries": total_queries,
         "corpora": corpus_summaries,
@@ -640,6 +646,7 @@ def compare_retrieval_strategies(pdf_path: str, top_k: int = 4) -> dict[str, obj
         "chunks": len(chunks),
         "top_k": top_k,
         "queries": len(benchmark_set),
+        "grading_scale": GRADING_SCALE,
         "results": [],
     }
 
@@ -841,10 +848,12 @@ def main():
             print(
                 f"  {row['strategy']:30s} | Recall@{args.top_k}: {row['evidence_recall']:.2%} | "
                 f"Rank-1: {row['rank1_hit_rate']:.2%} | MRR@{args.top_k}: {row['mrr']:.4f} | "
+                f"nDCG@{args.top_k}: {row['ndcg']:.4f} | "
                 f"Misses: {row['missed_queries']}/{comp['total_queries']} | Avg Latency: {row['avg_latency_ms']:.2f} ms"
             )
         with open(args.output, "w", encoding="utf-8") as f:
             json.dump(_json_safe(comp), f, indent=2, allow_nan=False)
+        print(f"\nnDCG grading scale: {GRADING_SCALE}")
         print(f"\nPublic benchmark report written to: {args.output}")
         maybe_write_markdown(comp)
         return
@@ -859,10 +868,12 @@ def main():
             print(
                 f"  {row['strategy']:30s} | Evidence Recall@{args.top_k}: {row['evidence_recall']:.2%} | "
                 f"Page Hit@{args.top_k}: {row['page_hit_rate']:.2%} | MRR@{args.top_k}: {row['mrr']:.4f} | "
+                f"nDCG@{args.top_k}: {row['ndcg']:.4f} | "
                 f"Avg Latency: {row['avg_latency_ms']:.2f} ms"
             )
         with open(args.output, "w", encoding="utf-8") as f:
             json.dump(_json_safe(comp), f, indent=2, allow_nan=False)
+        print(f"\nnDCG grading scale: {GRADING_SCALE}")
         print(f"\nComparison report written to: {args.output}")
         maybe_write_markdown(comp)
         return

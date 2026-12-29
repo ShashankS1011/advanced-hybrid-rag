@@ -5,6 +5,7 @@ import pytest
 from langchain_core.documents import Document
 
 from src.evaluate import (
+    GRADING_SCALE,
     EvaluationReport,
     _grade_chunk,
     _query_ndcg,
@@ -104,6 +105,7 @@ def test_evaluate_cli_compare_writes_json(tmp_path, monkeypatch):
                 "evidence_recall": 1.0,
                 "page_hit_rate": 1.0,
                 "mrr": 1.0,
+                "ndcg": 1.0,
                 "avg_latency_ms": 5.0,
             }
         ],
@@ -246,6 +248,7 @@ def test_evaluate_cli_compare_writes_markdown(tmp_path, monkeypatch):
                 "evidence_recall": 1.0,
                 "page_hit_rate": 1.0,
                 "mrr": 1.0,
+                "ndcg": 1.0,
                 "avg_latency_ms": 5.0,
             }
         ],
@@ -527,3 +530,11 @@ def test_compare_reports_ndcg_per_strategy(monkeypatch):
     report = compare_retrieval_strategies("report.pdf", top_k=2)
 
     assert [row["ndcg"] for row in report["results"]] == pytest.approx([0.1310, 0.7098, 1.0], abs=1e-4)
+
+
+def test_markdown_report_shows_grading_scale_once():
+    rows = [{"strategy": "Dense", "ndcg": 0.5}, {"strategy": "Hybrid", "ndcg": 0.75}]
+    table = format_markdown_table({"top_k": 4, "grading_scale": GRADING_SCALE, "results": rows})
+    assert "| Dense | 0.5000 |\n| Hybrid | 0.7500 |" in table
+    assert table.count("nDCG grading scale") == 1
+    assert table.endswith(GRADING_SCALE)
