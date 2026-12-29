@@ -24,6 +24,7 @@ _STRATEGY_COLUMNS = (
     ("rank1_hit_rate", "Rank-1", lambda value: f"{float(value):.2%}"),
     ("page_hit_rate", "Page Hit@{k}", lambda value: f"{float(value):.2%}"),
     ("mrr", "MRR@{k}", lambda value: f"{float(value):.4f}"),
+    ("ndcg", "nDCG@{k}", lambda value: f"{float(value):.4f}"),
     ("missed_queries", "Missed Queries", lambda value: str(int(value))),
     ("avg_latency_ms", "Avg Latency (ms)", lambda value: f"{float(value):.2f}"),
 )
@@ -644,6 +645,7 @@ def compare_retrieval_strategies(pdf_path: str, top_k: int = 4) -> dict[str, obj
         ev_hits = 0
         pg_hits = 0
         mrr_sum = 0.0
+        ndcg_scores: list[float] = []
         latencies_ms: list[float] = []
 
         for item in benchmark_set:
@@ -664,6 +666,7 @@ def compare_retrieval_strategies(pdf_path: str, top_k: int = 4) -> dict[str, obj
             ev_hits += int(ev_hit)
             pg_hits += int(pg_hit)
             mrr_sum += rr
+            ndcg_scores.append(_query_ndcg(hits, chunks, item, top_k))
 
         n = len(benchmark_set)
         summary["results"].append(
@@ -672,6 +675,7 @@ def compare_retrieval_strategies(pdf_path: str, top_k: int = 4) -> dict[str, obj
                 "evidence_recall": round(ev_hits / n, 4),
                 "page_hit_rate": round(pg_hits / n, 4),
                 "mrr": round(mrr_sum / n, 4),
+                "ndcg": round(sum(ndcg_scores) / n, 4),
                 "avg_latency_ms": round(sum(latencies_ms) / n, 2),
             }
         )

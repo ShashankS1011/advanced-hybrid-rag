@@ -8,6 +8,7 @@ from src.evaluate import (
     EvaluationReport,
     _grade_chunk,
     _query_ndcg,
+    compare_retrieval_strategies,
     compute_citation_precision,
     compute_citation_score,
     compute_ndcg,
@@ -499,3 +500,30 @@ def test_query_ndcg_uses_all_chunks_for_ideal():
 
     assert _query_ndcg([best, partial], chunks, item, k=2) == pytest.approx(1.0)
     assert _query_ndcg([partial], chunks, item, k=2) == pytest.approx(0.1310, abs=1e-4)
+
+
+def test_compare_reports_ndcg_per_strategy(monkeypatch):
+    best, partial, other = (
+        Document(page_content=text, metadata={"page_number": 1}) for text in ("alpha", "beta", "gamma")
+    )
+    item = {
+        "question": "Q?",
+        "relevance_judgments": [{"terms": ["alpha"], "grade": 3}, {"terms": ["beta"], "grade": 1}],
+    }
+    ingestor, builder, hybrid = MagicMock(), MagicMock(), MagicMock()
+    ingestor.load_document.return_value = [best]
+    ingestor.chunk_documents.return_value = [other, partial, best]
+    dense = builder._build_dense_retriever.return_value.vectorstore.as_retriever.return_value
+    dense.invoke.return_value = [partial]
+    hybrid.invoke.return_value = [partial, best]
+    builder.get_hybrid_reranked_retriever.return_value.invoke.return_value = [best, partial]
+
+    monkeypatch.setattr("src.ingest.DocumentIngestor", lambda: ingestor)
+    monkeypatch.setattr("src.retriever.HybridRetrieverBuilder", lambda chunks: builder)
+    monkeypatch.setattr("src.retriever.apply_query_retrieval_settings", lambda retriever, question: None)
+    monkeypatch.setattr("langchain_classic.retrievers.EnsembleRetriever", lambda **kwargs: hybrid)
+    monkeypatch.setattr("src.evaluate.SAMPLE_BENCHMARK", [item])
+
+    report = compare_retrieval_strategies("report.pdf", top_k=2)
+
+    assert [row["ndcg"] for row in report["results"]] == pytest.approx([0.1310, 0.7098, 1.0], abs=1e-4)
