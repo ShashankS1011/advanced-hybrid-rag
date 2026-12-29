@@ -472,6 +472,13 @@ def _grade_chunk(doc: object, item: dict) -> int:
     return int(rr == 1.0)
 
 
+def _query_ndcg(hits: list[object], chunks: list[object], item: dict, k: int) -> float:
+    """Scores one question's ranking against the best ordering of all document chunks."""
+    grades = [_grade_chunk(doc, item) for doc in hits]
+    ideal_grades = [_grade_chunk(doc, item) for doc in chunks]
+    return compute_ndcg(grades, ideal_grades, k)
+
+
 def validate_public_corpus_key(corpus: str | None) -> str | None:
     """Returns ``corpus`` if valid, otherwise raises listing every valid key."""
     if corpus is None or corpus in PUBLIC_BENCHMARK_CORPORA:

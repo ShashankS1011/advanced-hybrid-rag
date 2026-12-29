@@ -7,6 +7,7 @@ from langchain_core.documents import Document
 from src.evaluate import (
     EvaluationReport,
     _grade_chunk,
+    _query_ndcg,
     compute_citation_precision,
     compute_citation_score,
     compute_ndcg,
@@ -489,3 +490,12 @@ def test_validate_dataset_keeps_relevance_judgments():
 def test_validate_dataset_rejects_bad_judgments(judgments):
     with pytest.raises(ValueError, match="relevance_judgments"):
         validate_benchmark_dataset([{"question": "Q?", "relevance_judgments": judgments}])
+
+
+def test_query_ndcg_uses_all_chunks_for_ideal():
+    item = {"relevance_judgments": [{"terms": ["alpha"], "grade": 3}, {"terms": ["beta"], "grade": 1}]}
+    best, partial, other = (Document(page_content=text) for text in ("alpha", "beta", "gamma"))
+    chunks = [other, partial, best]
+
+    assert _query_ndcg([best, partial], chunks, item, k=2) == pytest.approx(1.0)
+    assert _query_ndcg([partial], chunks, item, k=2) == pytest.approx(0.1310, abs=1e-4)
