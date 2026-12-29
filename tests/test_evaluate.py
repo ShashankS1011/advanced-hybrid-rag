@@ -6,8 +6,10 @@ from langchain_core.documents import Document
 
 from src.evaluate import (
     EvaluationReport,
+    _grade_chunk,
     compute_citation_precision,
     compute_citation_score,
+    compute_ndcg,
     compute_token_overlap,
     evaluate_rag_pipeline,
     format_markdown_table,
@@ -424,3 +426,66 @@ def test_corpus_flag_selects_single_public_corpus(tmp_path, monkeypatch):
     eval_main()
     assert seen == {"top_k": 4, "corpus": "rfc9110"}
     assert out_file.is_file()
+
+
+@pytest.mark.parametrize(
+    ("grades", "ideal_grades", "k", "expected"),
+    [
+        pytest.param([3, 2, 1], [1, 2, 3], 3, 1.0, id="perfect"),
+        pytest.param([1, 2, 3], [1, 2, 3], 3, 0.6806, id="reversed"),
+        pytest.param([], [3], 3, 0.0, id="empty"),
+        pytest.param([1, 2, 2], [1, 2, 2], 3, 0.8146, id="ties"),
+        pytest.param([0, 3], [3, 0], 2, 0.6309, id="unjudged-chunk-first"),
+        pytest.param([1], [3, 1], 2, 0.1310, id="best-chunk-missed"),
+        pytest.param([0, 0], [0, 0], 2, 0.0, id="nothing-relevant"),
+        pytest.param([0, 0, 3], [3, 0, 0], 2, 0.0, id="relevant-chunk-below-k"),
+    ],
+)
+def test_compute_ndcg_matches_hand_computed_values(grades, ideal_grades, k, expected):
+    assert compute_ndcg(grades, ideal_grades, k) == pytest.approx(expected, abs=1e-4)
+
+
+GRADED_ITEM = {
+    "question": "What was revenue?",
+    "relevance_judgments": [
+        {"terms": ["revenue"], "grade": 1},
+        {"terms": ["revenue", "$12.5"], "grade": 3},
+    ],
+}
+BINARY_ITEM = {"question": "What were costs?", "expected_terms": ["$7.2", "28.5%"], "expected_page": 1}
+
+
+@pytest.mark.parametrize(
+    ("item", "text", "page", "expected"),
+    [
+        pytest.param(GRADED_ITEM, "Revenue was $12.5M.", 1, 3, id="highest-grade-wins"),
+        pytest.param(GRADED_ITEM, "Revenue grew this year.", 1, 1, id="lower-grade"),
+        pytest.param(GRADED_ITEM, "Office opening hours.", 1, 0, id="unjudged"),
+        pytest.param(BINARY_ITEM, "Costs were $7.2M, or 28.5%.", 4, 1, id="binary-all-terms"),
+        pytest.param(BINARY_ITEM, "Costs were $7.2M.", 1, 1, id="binary-expected-page"),
+        pytest.param(BINARY_ITEM, "Costs were $7.2M.", 2, 0, id="binary-wrong-page"),
+    ],
+)
+def test_grade_chunk(item, text, page, expected):
+    doc = Document(page_content=text, metadata={"page_number": page})
+    assert _grade_chunk(doc, item) == expected
+
+
+def test_validate_dataset_keeps_relevance_judgments():
+    checked = validate_benchmark_dataset([GRADED_ITEM])
+    assert checked[0]["relevance_judgments"] == GRADED_ITEM["relevance_judgments"]
+
+
+@pytest.mark.parametrize(
+    "judgments",
+    [
+        pytest.param([], id="empty-list"),
+        pytest.param([{"terms": [], "grade": 1}], id="empty-terms"),
+        pytest.param([{"terms": ["x"], "grade": 4}], id="grade-too-high"),
+        pytest.param([{"terms": ["x"], "grade": True}], id="grade-not-integer"),
+        pytest.param([{"terms": ["x"]}], id="missing-grade"),
+    ],
+)
+def test_validate_dataset_rejects_bad_judgments(judgments):
+    with pytest.raises(ValueError, match="relevance_judgments"):
+        validate_benchmark_dataset([{"question": "Q?", "relevance_judgments": judgments}])

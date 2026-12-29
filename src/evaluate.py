@@ -417,6 +417,22 @@ def evaluate_rag_pipeline(
     return report
 
 
+def _dcg(grades: list[int], k: int) -> float:
+    """Sums the discounted gain of the first k grades."""
+    total = 0.0
+    for rank, grade in enumerate(grades[:k], start=1):
+        total += (2**grade - 1) / math.log2(rank + 1)
+    return total
+
+
+def compute_ndcg(grades: list[int], ideal_grades: list[int], k: int) -> float:
+    """Returns nDCG@k for retrieved grades against the best possible ordering."""
+    ideal = _dcg(sorted(ideal_grades, reverse=True), k)
+    if ideal == 0:
+        return 0.0
+    return _dcg(grades, k) / ideal
+
+
 # Benchmark suites live in src/eval_suites.py and are re-exported above.
 
 
@@ -444,6 +460,16 @@ def _score_retrieved_docs(
             rr = 1.0 / rank
             break
     return evidence_hit, page_hit, rr
+
+
+def _grade_chunk(doc: object, item: dict) -> int:
+    """Grades one chunk: the highest matching judgment, or 1/0 for binary questions."""
+    judgments = item.get("relevance_judgments")
+    if judgments:
+        text = getattr(doc, "page_content", "").lower()
+        return max((j["grade"] for j in judgments if all(t.lower() in text for t in j["terms"])), default=0)
+    _, _, rr = _score_retrieved_docs([doc], item.get("expected_terms", []), item.get("expected_page"))
+    return int(rr == 1.0)
 
 
 def validate_public_corpus_key(corpus: str | None) -> str | None:
@@ -660,12 +686,33 @@ def _json_safe(value: object) -> object:
 BENCHMARK_SCHEMA_PATH = Path(__file__).resolve().parent / "schemas" / "benchmark_schema.json"
 
 
+def _validate_judgments(judgments: object, idx: int) -> list[dict[str, object]]:
+    """Checks that every judgment has non-empty terms and an integer grade from 0 to 3."""
+    error = ValueError(
+        f"Question entry at index {idx} has invalid 'relevance_judgments' "
+        "(expected a non-empty list of objects with 'terms' and a 'grade' from 0 to 3)."
+    )
+    if not isinstance(judgments, list) or not judgments:
+        raise error
+    cleaned: list[dict[str, object]] = []
+    for judgment in judgments:
+        if not isinstance(judgment, dict) or set(judgment) != {"terms", "grade"}:
+            raise error
+        terms, grade = judgment["terms"], judgment["grade"]
+        if not isinstance(terms, list) or not terms or not all(isinstance(t, str) and t.strip() for t in terms):
+            raise error
+        if type(grade) is not int or not 0 <= grade <= 3:
+            raise error
+        cleaned.append({"terms": [t.strip() for t in terms], "grade": grade})
+    return cleaned
+
+
 def validate_benchmark_dataset(payload: object) -> list[dict[str, object]]:
     """Validates an evaluation Q&A dataset against src/schemas/benchmark_schema.json constraints."""
     if not isinstance(payload, list) or not payload:
         raise ValueError("Questions file must contain a non-empty JSON array of Q&A objects.")
 
-    allowed_keys = {"question", "ground_truth", "expected_terms", "expected_page"}
+    allowed_keys = {"question", "ground_truth", "expected_terms", "expected_page", "relevance_judgments"}
     validated: list[dict[str, object]] = []
     for idx, item in enumerate(payload):
         if not isinstance(item, dict):
@@ -697,6 +744,9 @@ def validate_benchmark_dataset(payload: object) -> list[dict[str, object]]:
             if type(page) is not int or page < 1:
                 raise ValueError(f"Question entry at index {idx} has invalid 'expected_page' (expected integer >= 1).")
             normalized["expected_page"] = page
+
+        if "relevance_judgments" in item:
+            normalized["relevance_judgments"] = _validate_judgments(item["relevance_judgments"], idx)
 
         validated.append(normalized)
     return validated
