@@ -26,10 +26,12 @@ Groq
 HTTPS
 httpx
 IETF
+Jaccard
 LLM
 LRU
 macOS
 MCP
+MMR
 MRR
 NLP
 OCR

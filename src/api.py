@@ -615,16 +615,23 @@ def delete_ingestion_job(job_id: str):
     )
 
 
+def _retrieval_overrides(diversity_weight: float | None) -> dict[str, float]:
+    """Keyword arguments for the retrieval settings that a request overrides."""
+    return {} if diversity_weight is None else {"diversity_weight": diversity_weight}
+
+
 def _run_scoped_query_sync(
     pipeline: RAGPipeline,
     question: str,
     history_dicts: list[dict[str, str]],
     source_files: list[str] | None,
+    diversity_weight: float | None = None,
 ) -> dict[str, Any]:
+    overrides = _retrieval_overrides(diversity_weight)
     if not source_files:
-        return pipeline.generate_answer(question, history_dicts)
+        return pipeline.generate_answer(question, history_dicts, **overrides)
 
-    docs = pipeline.retrieve_chunks(question, history_dicts, doc_filter=source_files)
+    docs = pipeline.retrieve_chunks(question, history_dicts, doc_filter=source_files, **overrides)
     if not docs:
         return {
             "answer": "I couldn't find relevant information in the supplied document.",
@@ -669,7 +676,9 @@ async def query_document(req: QueryRequest):
 
     start = time.perf_counter()
     try:
-        res = await run_in_threadpool(_run_scoped_query_sync, pipeline, req.question, history_dicts, req.source_files)
+        res = await run_in_threadpool(
+            _run_scoped_query_sync, pipeline, req.question, history_dicts, req.source_files, req.diversity_weight
+        )
     except Exception as exc:
         logger.exception("Query execution failed")
         raise HTTPException(
@@ -712,6 +721,7 @@ async def compare_document_models(req: CompareRequest):
             targets,
             history_dicts,
             req.source_files,
+            **_retrieval_overrides(req.diversity_weight),
         )
     except Exception as exc:
         logger.exception("Model comparison failed")
@@ -766,10 +776,15 @@ async def compare_document_models(req: CompareRequest):
 async def stream_document_query(req: QueryRequest):
     pipeline = await run_in_threadpool(_get_or_create_pipeline, req.doc_id, req.document_path, req.document_paths)
     history_dicts = [{"role": m.role, "content": m.content} for m in req.chat_history]
+    overrides = _retrieval_overrides(req.diversity_weight)
     start = time.perf_counter()
 
     get_cached = getattr(pipeline, "get_cached_answer", None)
-    cached_res = get_cached(req.question, history_dicts) if (callable(get_cached) and not req.source_files) else None
+    cached_res = (
+        get_cached(req.question, history_dicts, **overrides)
+        if (callable(get_cached) and not req.source_files)
+        else None
+    )
     if cached_res is not None:
 
         async def cached_event_generator():
@@ -796,10 +811,10 @@ async def stream_document_query(req: QueryRequest):
     try:
         if req.source_files:
             retrieved_docs = await run_in_threadpool(
-                pipeline.retrieve_chunks, req.question, history_dicts, doc_filter=req.source_files
+                pipeline.retrieve_chunks, req.question, history_dicts, doc_filter=req.source_files, **overrides
             )
         else:
-            retrieved_docs = await run_in_threadpool(pipeline.retrieve_chunks, req.question, history_dicts)
+            retrieved_docs = await run_in_threadpool(pipeline.retrieve_chunks, req.question, history_dicts, **overrides)
     except Exception as exc:
         logger.exception("Streaming retrieval failed")
         raise HTTPException(
@@ -838,6 +853,7 @@ async def stream_document_query(req: QueryRequest):
                         "cached": False,
                     },
                     history_dicts,
+                    **overrides,
                 )
 
             elapsed_ms = (time.perf_counter() - start) * 1000

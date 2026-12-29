@@ -123,8 +123,40 @@ def apply_query_retrieval_settings(retriever: Any, query: str) -> tuple[float, f
     return d_weight, s_weight
 
 
+def select_with_mmr(scored: Sequence[tuple[float, Document]], top_n: int, diversity_weight: float) -> list[Document]:
+    """Picks ``top_n`` documents by maximal marginal relevance (MMR).
+
+    ``scored`` holds ``(relevance, document)`` pairs, most relevant first. Each step picks the document with the
+    highest ``(1 - diversity_weight) * relevance - diversity_weight * similarity``, where ``similarity`` is the
+    largest overlap with a document already picked. Overlap is the Jaccard index of the BM25 tokens, so it needs
+    no extra model call and catches repeated wording, not paraphrases. A weight of 0.0 keeps the relevance order.
+    """
+    if diversity_weight <= 0.0:
+        return [doc for _, doc in scored[:top_n]]
+
+    remaining = [(score, doc, set(BM25RetrieverAdapter._tokenize(doc.page_content))) for score, doc in scored]
+    similarity = [0.0] * len(remaining)
+    selected: list[Document] = []
+    while remaining and len(selected) < top_n:
+        gains = [
+            (1.0 - diversity_weight) * item[0] - diversity_weight * sim for item, sim in zip(remaining, similarity)
+        ]
+        best = gains.index(max(gains))
+        _, doc, tokens = remaining.pop(best)
+        similarity.pop(best)
+        selected.append(doc)
+        for idx, (_, _, other) in enumerate(remaining):
+            union = len(tokens | other)
+            if union:
+                similarity[idx] = max(similarity[idx], len(tokens & other) / union)
+    return selected
+
+
 class HybridFlashrankRetriever(BaseRetriever):
-    """Combines EnsembleRetriever candidates with FlashRank reranking and RRF rank-prior fusion."""
+    """Combines EnsembleRetriever candidates with FlashRank reranking and RRF rank-prior fusion.
+
+    ``invoke(query, diversity_weight=...)`` selects the final documents with MMR over the whole reranked pool.
+    """
 
     base_retriever: Any
     base_compressor: Any
@@ -134,7 +166,11 @@ class HybridFlashrankRetriever(BaseRetriever):
 
     @time_execution
     def _get_relevant_documents(
-        self, query: str, *, run_manager: CallbackManagerForRetrieverRun | None = None
+        self,
+        query: str,
+        *,
+        run_manager: CallbackManagerForRetrieverRun | None = None,
+        diversity_weight: float = 0.0,
     ) -> list[Document]:
         candidates = list(self.base_retriever.invoke(query))
         if not candidates:
@@ -173,7 +209,7 @@ class HybridFlashrankRetriever(BaseRetriever):
             scored.append((blended, doc))
 
         scored.sort(key=lambda pair: pair[0], reverse=True)
-        return [doc for _, doc in scored[: max(1, int(self.top_n))]]
+        return select_with_mmr(scored, max(1, int(self.top_n)), diversity_weight)
 
 
 class HybridRetrieverAdapter(BaseRetriever):

@@ -109,7 +109,7 @@ Hybrid search pairs **dense** (semantic) retrieval with **sparse** (lexical) ret
 ### Reciprocal rank fusion example
 
 Suppose dense search ranks three chunks by meaning as **A, B, C**, while BM25 ranks them by keyword matches as **B, C, A**.
-Before FlashRank reranks the results, the [hybrid retriever](src/retriever.py#L542-L551) combines the lists using [weighted reciprocal rank fusion (RRF)](https://github.com/langchain-ai/langchain/blob/1aa17046de70a3f0fcae8b27c2c09b502368020a/libs/langchain/langchain_classic/retrievers/ensemble.py#L304-L352).
+Before FlashRank reranks the results, the [hybrid retriever](src/retriever.py#L595-L604) combines the lists using [weighted reciprocal rank fusion (RRF)](https://github.com/langchain-ai/langchain/blob/1aa17046de70a3f0fcae8b27c2c09b502368020a/libs/langchain/langchain_classic/retrievers/ensemble.py#L304-L352).
 
 Ranks start at 1. Each list contributes `weight / (60 + rank)` to a chunk's score. The constant 60 softens the gap between ranks. Here both weights are 0.5, though adaptive retrieval can change them for each query.
 
@@ -120,6 +120,20 @@ Ranks start at 1. Each list contributes `weight / (60 + rank)` to a chunk's scor
 | C | 3 | 2 | 0.5/63 + 0.5/62 | 0.016001024 |
 
 The fused order is **B, A, C**. A and B each have a first-place finish, but B ranks second in the other list while A ranks third.
+
+### Diversity reranking (MMR)
+
+Several nearly identical chunks can fill every slot and crowd out other evidence. `MMR_DIVERSITY_WEIGHT` (0.0 to 1.0) turns on maximal marginal relevance: after reranking, chunks are picked one at a time by `(1 - weight) * relevance - weight * similarity`, where similarity is the largest word overlap (Jaccard index) with a chunk already picked.
+
+| Weight | Effect | When to use it |
+| --- | --- | --- |
+| `0.0` (default) | Ranks by relevance alone, as before | One document, or questions with a single exact answer |
+| `0.2` to `0.3` | A new passage replaces an exact repeat if it scores at most 0.25 to 0.43 lower | Workspaces with drafts, templates, or repeated sections |
+| `0.5` and above | A passage with no shared words always beats an exact repeat | Broad comparisons across sources |
+
+Lower the weight if weakly related chunks appear in the sources, or set `SCORE_THRESHOLD` to drop them first. Similarity compares words, so it does not detect paraphrases. For a compound question, each sub-question is diversified separately.
+
+Set the default in `.env` or with the Streamlit slider, or send `diversity_weight` with a single `/query`, `/stream`, or `/compare` request. The weight that was used is returned in `retrieval_meta.diversity_weight`. It stays at 0.0 if the reranking retriever is unavailable.
 
 ---
 
@@ -207,6 +221,7 @@ For slow local models, add `--timeout 120.5` to allow 120.5 seconds per LLM requ
   "retrieval_meta": {
     "dense_weight": 0.3,
     "sparse_weight": 0.7,
+    "diversity_weight": 0.0,
     "retrieval_ms": 18.4
   },
   "citation_verification": {

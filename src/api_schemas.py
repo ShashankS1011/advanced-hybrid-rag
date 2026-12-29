@@ -45,6 +45,13 @@ class QueryRequest(BaseModel):
     source_files: list[str] | None = Field(
         None, description="Optional filenames or doc_ids to restrict retrieval within an active multi-doc workspace"
     )
+    diversity_weight: float | None = Field(
+        None,
+        ge=0.0,
+        le=1.0,
+        allow_inf_nan=False,
+        description="Optional MMR diversity weight for this request (0.0 = relevance only). Defaults to MMR_DIVERSITY_WEIGHT",
+    )
     chat_history: list[Message] = Field(
         default_factory=list,
         max_length=20,
@@ -157,6 +164,13 @@ class CompareRequest(BaseModel):
     document_path: str | None = None
     document_paths: list[str] | None = None
     source_files: list[str] | None = None
+    diversity_weight: float | None = Field(
+        None,
+        ge=0.0,
+        le=1.0,
+        allow_inf_nan=False,
+        description="Optional MMR diversity weight for this request (0.0 = relevance only). Defaults to MMR_DIVERSITY_WEIGHT",
+    )
     chat_history: list[Message] = Field(default_factory=list, max_length=20)
     targets: list[ModelTargetRequest] = Field(..., min_length=1, max_length=4)
 
