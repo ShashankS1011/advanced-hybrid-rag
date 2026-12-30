@@ -42,11 +42,11 @@ Verify locally with:
 
 ```bash
 hybrid-rag health
-hybrid-rag query data/financial_report.pdf -q "What was Q4 2025 revenue?" --provider cloudflare
+hybrid-rag query data/cloud_architecture_handbook.pdf -q "What triggers ERR_RAFT_QUORUM_409?" --provider cloudflare
 ```
 
 Or run anytime without any LLM key at all:
 
 ```bash
-hybrid-rag query data/financial_report.pdf -q "What was Q4 2025 revenue?" --retrieval-only
+hybrid-rag query data/cloud_architecture_handbook.pdf -q "What triggers ERR_RAFT_QUORUM_409?" --retrieval-only
 ```

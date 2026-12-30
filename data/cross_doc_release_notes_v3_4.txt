@@ -1,0 +1,7 @@
+NEBULACLOUD & HYBRID RAG PLATFORM RELEASE NOTES v3.4.0
+====================================================================
+
+Cross-Component Summary & Verification Checklist:
+1. Consensus Hardening: Following INC-2026-0214, Raft split-brain detection (ERR_RAFT_QUORUM_409 in cloud_architecture_handbook.pdf) now auto-fences stale leaders in <= 12 seconds.
+2. Adaptive Retrieval & Fallback: Feature flag adaptive_rerank_v2 (see feature_flags_catalog.json) handles mixed lexical/semantic ranking, while zero_key_fallback triggers automatically on Cloudflare 429 events such as telemetry trace evt_9042 (telemetry_audit_events.jsonl).
+3. Hardware & Logistics Readiness: GPU cluster expansion covered by purchase order PO-2026-114 (procurement_purchase_orders.tsv) supports SKU-HV-104 optical transceivers tracked in regional_warehouse_kpis.xlsx (US-EAST-VA).

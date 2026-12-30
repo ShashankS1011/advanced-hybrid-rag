@@ -51,7 +51,7 @@ jobs:
           .venv/bin/python -m build --outdir dist
           .venv/bin/python -m twine check dist/*
           cp dist/* release-assets/
-          .venv/bin/python -m src.evaluate --compare --pdf data/financial_report.pdf --top-k 4 --output release-assets/comparison.json
+          .venv/bin/python -m src.evaluate --compare --pdf data/cloud_architecture_handbook.pdf --top-k 4 --output release-assets/comparison.json
           .venv/bin/python scripts/plot_benchmarks.py --input release-assets/comparison.json --output release-assets/comparison.svg
 
       - name: Generate SBOM

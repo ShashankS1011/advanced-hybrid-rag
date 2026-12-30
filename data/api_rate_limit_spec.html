@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>API Rate Limit &amp; Webhook Specification</title>
+  <style>body { font-family: sans-serif; color: #111; }</style>
+  <script>window.__IGNORE_NOISE__ = "IGNORE_ME_SCRIPT_TOKEN_999";</script>
+</head>
+<body>
+  <nav>Docs &gt; Reference &gt; Rate Limits</nav>
+  <main>
+    <h1>Public API Rate Limits &amp; Idempotency</h1>
+    <p>All authenticated endpoints return standard sliding-window rate-limit headers on every response.</p>
+    <section>
+      <h2>Response Headers</h2>
+      <ul>
+        <li><code>X-RateLimit-Remaining</code>: Requests remaining in the active 60-second bucket.</li>
+        <li><code>X-RateLimit-Reset</code>: UTC Unix epoch timestamp when quota refills.</li>
+        <li><code>Retry-After</code>: Seconds to wait after receiving HTTP <code>429 Too Many Requests</code>.</li>
+        <li><code>Idempotency-Key</code>: Client UUID honored for <code>24 hours</code> on <code>POST /upload/async</code>.</li>
+      </ul>
+    </section>
+    <section>
+      <h2>Tier Quotas</h2>
+      <table>
+        <thead>
+          <tr><th>Tier</th><th>RPM Limit</th><th>Daily Cap</th><th>Burst Multiplier</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Free</td><td>30 rpm</td><td>500 requests/day</td><td>1.5x (10s window)</td></tr>
+          <tr><td>Pro</td><td>300 rpm</td><td>25,000 requests/day</td><td>2.0x (15s window)</td></tr>
+          <tr><td>Enterprise</td><td>3,000 rpm</td><td>Custom Contract</td><td>3.0x (30s window)</td></tr>
+        </tbody>
+      </table>
+    </section>
+    <section>
+      <h2>Webhook Signing</h2>
+      <p>Verify webhook deliveries using constant-time HMAC-SHA256 comparison against the <code>X-Signature-256</code> header.</p>
+      <pre>mac = hmac.new(secret, timestamp + "." + raw_body, hashlib.sha256).hexdigest()</pre>
+    </section>
+  </main>
+</body>
+</html>

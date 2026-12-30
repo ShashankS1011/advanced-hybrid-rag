@@ -28,7 +28,7 @@ Try the live hosted UI or deploy your own private copy on Streamlit Community Cl
 [![Deploy to Streamlit Cloud](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://share.streamlit.io/deploy?repository=ShashankS1011/advanced-hybrid-rag&branch=main&mainModule=app.py)
 [![Launch Live App & Ollama in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ShashankS1011/advanced-hybrid-rag/blob/main/notebooks/live_app_colab.ipynb)
 
-It preloads `data/financial_report.pdf` (`Acme Corporation Q4 2025`) or lets you upload custom PDFs, Markdown/text notes, HTML files, and CSV/TSV datasets directly in the sidebar. Need a free no-card GPU/RAM host? Open [`notebooks/live_app_colab.ipynb`](notebooks/live_app_colab.ipynb) to run the live Streamlit UI, FastAPI server, and local **Ollama** right inside Google Colab. For Streamlit Cloud deployments, set `GROQ_API_KEY` in **App Settings > Secrets**.
+It preloads `data/cloud_architecture_handbook.pdf` alongside 14 diverse sample files spanning all 11 supported formats (`.pdf`, `.md`, `.txt`, `.docx`, `.xlsx`, `.html`, `.htm`, `.json`, `.jsonl`, `.csv`, `.tsv`), or lets you upload your own documents directly in the sidebar. Need a free no-card GPU/RAM host? Open [`notebooks/live_app_colab.ipynb`](notebooks/live_app_colab.ipynb) to run the live Streamlit UI, FastAPI server, and local **Ollama** right inside Google Colab. For Streamlit Cloud deployments, set `GROQ_API_KEY` or your Cloudflare proxy URL in **App Settings > Secrets**.
 
 ---
 
@@ -197,12 +197,12 @@ pip install "advanced-hybrid-rag[all]"     # Include FastAPI server + Streamlit 
 ```python
 from hybrid_rag import RAGPipeline
 
-pipeline = RAGPipeline("data/financial_report.pdf")
-result = pipeline.generate_answer("What was Q4 2025 revenue?")
+pipeline = RAGPipeline("data/cloud_architecture_handbook.pdf")
+result = pipeline.generate_answer("What SLA and p99 latency target does NebulaCloud guarantee?")
 ```
 
 ```bash
-hybrid-rag query data/financial_report.pdf -q "What was Q4 2025 revenue?" --json
+hybrid-rag query data/cloud_architecture_handbook.pdf -q "What SLA and p99 latency target does NebulaCloud guarantee?" --json
 ```
 
 For slow local models, add `--timeout 120.5` to allow 120.5 seconds per LLM request. Omit the flag to use `LLM_TIMEOUT_SECONDS`.
@@ -212,11 +212,11 @@ For slow local models, add `--timeout 120.5` to allow 120.5 seconds per LLM requ
 
 ```json
 {
-  "question": "What was Q4 2025 revenue?",
-  "answer": "Acme Corporation recorded a total net revenue of $12.5 Million in Q4 2025 [Page 1].",
+  "question": "What SLA and p99 latency target does NebulaCloud guarantee?",
+  "answer": "NebulaCloud guarantees 99.95% monthly control-plane availability with a p99 read latency target of 180 ms [Page 1].",
   "sources": [
     {
-      "file": "financial_report.pdf",
+      "file": "cloud_architecture_handbook.pdf",
       "page": 1,
       "score": 0.9412,
       "text": "..."
@@ -242,8 +242,8 @@ For slow local models, add `--timeout 120.5` to allow 120.5 seconds per LLM requ
 
 ```bash
 hybrid-rag health --json       # Verify storage permissions & LLM provider readiness
-hybrid-rag ingest data/financial_report.pdf   # Pre-warm vector, BM25 & chunk caches
-hybrid-rag mcp data/financial_report.pdf      # Start stdio MCP server for IDE / agent tools
+hybrid-rag ingest data/cloud_architecture_handbook.pdf   # Pre-warm vector, BM25 & chunk caches
+hybrid-rag mcp data/cloud_architecture_handbook.pdf      # Start stdio MCP server for IDE / agent tools
 hybrid-rag ui                  # Launch Streamlit UI (:8501)
 hybrid-rag serve               # Launch FastAPI server (:8000)
 ```
@@ -254,7 +254,7 @@ Connect Claude Desktop, Cursor, or Antigravity via stdio MCP:
   "mcpServers": {
     "hybrid-rag": {
       "command": "hybrid-rag",
-      "args": ["mcp", "data/financial_report.pdf"]
+      "args": ["mcp", "data/cloud_architecture_handbook.pdf"]
     }
   }
 }
@@ -278,17 +278,17 @@ curl http://localhost:8000/health
 curl http://localhost:8000/metrics
 
 # Upload a document (.pdf, .txt, .md, .csv, .tsv)
-curl -X POST "http://localhost:8000/upload" -F "file=@data/financial_report.pdf"
+curl -X POST "http://localhost:8000/upload" -F "file=@data/cloud_architecture_handbook.pdf"
 
 # Synchronous Q&A (add -H "Authorization: Bearer <token>" if API_AUTH_TOKEN is set)
 curl -X POST "http://localhost:8000/query" \
   -H "Content-Type: application/json" \
-  -d '{"question": "What was the total revenue in Q4 2025?", "document_path": "data/financial_report.pdf", "chat_history": []}'
+  -d '{"question": "What SLA and p99 latency target does NebulaCloud guarantee?", "document_path": "data/cloud_architecture_handbook.pdf", "chat_history": []}'
 
 # Streaming SSE
 curl -N -X POST "http://localhost:8000/stream" \
   -H "Content-Type: application/json" \
-  -d '{"question": "Summarize operational risks for FY2026.", "document_path": "data/financial_report.pdf", "chat_history": []}'
+  -d '{"question": "Summarize operational risks for FY2026.", "document_path": "data/cloud_architecture_handbook.pdf", "chat_history": []}'
 
 # Evict a loaded pipeline from memory
 curl -X DELETE "http://localhost:8000/documents/<doc_id>"
@@ -387,8 +387,8 @@ ruff format --check .
 
 Run the end-to-end grounded answer and custom Q&A evaluation check (requires `GROQ_API_KEY` or `LLM_PROVIDER=ollama` for live generation; `--questions` accepts a JSON array of `{"question": ..., "ground_truth": ...}` items):
 ```bash
-python -m src.evaluate --pdf data/financial_report.pdf --output evaluation_report.json
-python -m src.evaluate --pdf data/financial_report.pdf --questions custom_qa.json --output evaluation_report.json
+python -m src.evaluate --pdf data/cloud_architecture_handbook.pdf --output evaluation_report.json
+python -m src.evaluate --pdf data/cloud_architecture_handbook.pdf --questions custom_qa.json --output evaluation_report.json
 ```
 
 If answer generation fails, the command exits with a nonzero status and leaves any existing reports unchanged. Use `--compare` to evaluate retrieval without an LLM. The benchmark workflow runs this comparison when `GROQ_API_KEY` is unset.

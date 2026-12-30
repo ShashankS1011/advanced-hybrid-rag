@@ -55,7 +55,7 @@ jobs:
 
       - name: Run deterministic retrieval comparison
         run: |
-          .venv/bin/python -m src.evaluate --compare --pdf data/financial_report.pdf --top-k 4 --output comparison.json
+          .venv/bin/python -m src.evaluate --compare --pdf data/cloud_architecture_handbook.pdf --top-k 4 --output comparison.json
           .venv/bin/python scripts/plot_benchmarks.py --input comparison.json --output comparison.svg
 
       - name: Write benchmark summary
@@ -65,7 +65,7 @@ jobs:
           import os
           report = json.loads(open("comparison.json", encoding="utf-8").read())
           lines = [
-              "### Retrieval Comparison (`data/financial_report.pdf`, top_k=4)",
+              "### Retrieval Comparison (`data/cloud_architecture_handbook.pdf`, top_k=4)",
               "",
               "| Strategy | Evidence Recall@4 | Page Hit@4 | MRR@4 | Avg Latency |",
               "| --- | ---: | ---: | ---: | ---: |",

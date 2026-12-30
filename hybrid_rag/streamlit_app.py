@@ -247,8 +247,8 @@ def main() -> None:
             else []
         )
         default_selection = (
-            ["financial_report.pdf"]
-            if "financial_report.pdf" in available_library_files
+            ["cloud_architecture_handbook.pdf"]
+            if "cloud_architecture_handbook.pdf" in available_library_files
             else available_library_files[:1]
         )
         selected_library_files = st.multiselect(
@@ -596,22 +596,22 @@ def main() -> None:
                     unsafe_allow_html=True,
                 )
 
-            if active_doc_name == "financial_report.pdf":
+            if active_doc_name == "cloud_architecture_handbook.pdf":
                 qcol1, qcol2, qcol3 = st.columns(3)
                 with qcol1:
-                    if st.button("Q4 2025 Net Revenue", use_container_width=True):
+                    if st.button("SLA & Latency Targets", use_container_width=True):
                         st.session_state["pending_query"] = (
-                            "What was the total revenue recorded by Acme Corporation in Q4 2025?"
+                            "What control-plane availability SLA and p99 read latency target does NebulaCloud guarantee?"
                         )
                 with qcol2:
-                    if st.button("Operating Expenses & EBITDA", use_container_width=True):
+                    if st.button("Storage Tier Pricing", use_container_width=True):
                         st.session_state["pending_query"] = (
-                            "What were the operating expenses, EBITDA margin, and cash reserves in Q4 2025?"
+                            "What are the Hot NVMe, Warm Object, and Cold Archive storage rates per GB-month?"
                         )
                 with qcol3:
-                    if st.button("FY2026 Operational Risks", use_container_width=True):
+                    if st.button("FY2026 Capacity Risks", use_container_width=True):
                         st.session_state["pending_query"] = (
-                            "What are the primary operational risks identified for FY2026?"
+                            "What are the primary operational risks and mitigation POs identified for FY2026?"
                         )
 
             for message in st.session_state.messages:

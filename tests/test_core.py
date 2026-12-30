@@ -374,8 +374,27 @@ def test_pluggable_vector_and_reranker_backends_and_pdf_png_preview():
         builder = HybridRetrieverBuilder(docs, vector_backend=backend, reranker_backend=noop)
         assert builder._build_dense_retriever().invoke("rev") == docs
 
-    png_bytes = render_pdf_page_png("data/financial_report.pdf", 1, dpi=100)
+    png_bytes = render_pdf_page_png("data/cloud_architecture_handbook.pdf", 1, dpi=100)
     assert png_bytes.startswith(b"\x89PNG")
 
     with pytest.raises(IngestionError, match="out of bounds"):
-        render_pdf_page_png("data/financial_report.pdf", 99)
+        render_pdf_page_png("data/cloud_architecture_handbook.pdf", 99)
+
+
+def test_full_test_data_corpus_covers_all_supported_formats():
+    from pathlib import Path
+
+    from src.ingest import DocumentIngestor
+    from src.security import SUPPORTED_UPLOAD_EXTENSIONS
+
+    data_dir = Path(__file__).resolve().parents[1] / "data"
+    files = sorted(p for p in data_dir.iterdir() if p.is_file() and not p.name.startswith("."))
+    assert len(files) >= 15
+    assert {p.suffix.lower() for p in files} >= set(SUPPORTED_UPLOAD_EXTENSIONS)
+
+    ingestor = DocumentIngestor()
+    for path in files:
+        docs = ingestor.load_document(str(path))
+        assert docs, f"Expected non-empty documents for {path.name}"
+        chunks = ingestor.chunk_documents(docs)
+        assert chunks, f"Expected non-empty chunks for {path.name}"

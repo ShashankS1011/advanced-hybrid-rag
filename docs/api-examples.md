@@ -27,8 +27,11 @@ with httpx.Client(base_url=BASE_URL, headers=HEADERS, timeout=60.0) as client:
     print("Supported formats:", health["supported_formats"])
 
     # 2. Upload any supported file (.pdf, .txt, .md, .csv, .tsv, .docx, .xlsx)
-    with open("data/financial_report.pdf", "rb") as f:
-        doc = client.post("/upload", files={"file": ("financial_report.pdf", f, "application/pdf")}).json()
+    with open("data/cloud_architecture_handbook.pdf", "rb") as f:
+        doc = client.post(
+            "/upload",
+            files={"file": ("cloud_architecture_handbook.pdf", f, "application/pdf")},
+        ).json()
     doc_id = doc["doc_id"]
     print(f"Indexed doc_id={doc_id} ({doc['chunks']} chunks)")
 
@@ -61,7 +64,7 @@ import httpx
 with httpx.Client(base_url="http://localhost:8000", timeout=60.0) as client:
     ws = client.post(
         "/documents/workspace",
-        json={"document_paths": ["financial_report.pdf", "Research_paper_2 (1).pdf"]},
+        json={"document_paths": ["cloud_architecture_handbook.pdf", "incident_postmortem_2026_02.md"]},
     ).json()
     print(f"Created workspace {ws['doc_id']} with files:", ws["files"])
 
@@ -86,7 +89,7 @@ import httpx
 
 payload = {
     "question": "Summarize the operational risks for FY2026.",
-    "document_path": "financial_report.pdf",
+    "document_path": "cloud_architecture_handbook.pdf",
     "chat_history": [],
 }
 
@@ -118,7 +121,7 @@ import httpx
 
 payload = {
     "question": "Summarize the operational risks for FY2026.",
-    "document_path": "financial_report.pdf",
+    "document_path": "cloud_architecture_handbook.pdf",
     "chat_history": [],
 }
 
@@ -183,9 +186,9 @@ Sample `GET /jobs` response (`200 OK`):
   {
     "job_id": "job_9f3c2a1b4e5d",
     "status": "completed",
-    "files": ["financial_report.pdf"],
+    "files": ["cloud_architecture_handbook.pdf"],
     "doc_id": "a1b2c3d4e5f6",
-    "filename": "financial_report.pdf",
+    "filename": "cloud_architecture_handbook.pdf",
     "pages": 12,
     "chunks": 48,
     "error": null,
@@ -246,7 +249,7 @@ from hybrid_rag.client import HybridRAGClient
 
 with HybridRAGClient("http://localhost:8000", api_token=os.environ["HYBRID_RAG_API_KEY"]) as client:
     print(client.health())
-    doc = client.upload("data/financial_report.pdf")
+    doc = client.upload("data/cloud_architecture_handbook.pdf")
     answer = client.query("What was total revenue?", doc_id=doc.doc_id)
     print(answer.answer)
     preview_png = client.get_page_preview(doc.doc_id, page=1, dpi=150)

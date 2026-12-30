@@ -29,8 +29,8 @@ class QueryRequest(BaseModel):
     model_config = ConfigDict(
         json_schema_extra={
             "example": {
-                "question": "What was the total revenue recorded in Q4 2025?",
-                "document_path": "data/financial_report.pdf",
+                "question": "What control-plane SLA and p99 latency target does NebulaCloud guarantee?",
+                "document_path": "data/cloud_architecture_handbook.pdf",
                 "chat_history": [],
             }
         }
@@ -90,7 +90,7 @@ class WorkspaceRequest(BaseModel):
     model_config = ConfigDict(
         json_schema_extra={
             "example": {
-                "document_paths": ["financial_report.pdf", "notes.md"],
+                "document_paths": ["cloud_architecture_handbook.pdf", "incident_postmortem_2026_02.md"],
             }
         }
     )
@@ -155,7 +155,7 @@ class CompareRequest(BaseModel):
         json_schema_extra={
             "example": {
                 "question": "Summarize the operational risks for FY2026.",
-                "document_path": "data/financial_report.pdf",
+                "document_path": "data/cloud_architecture_handbook.pdf",
                 "targets": [
                     {"label": "Groq", "provider": "groq", "model": "llama-3.1-8b-instant"},
                     {"label": "Ollama", "provider": "ollama", "model": "llama3.2"},

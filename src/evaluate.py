@@ -768,7 +768,7 @@ def load_custom_questions(path: str | Path) -> list[dict[str, str]]:
 
 def main():
     parser = argparse.ArgumentParser(description="Evaluate RAG Pipeline on sample benchmarks")
-    parser.add_argument("--pdf", default="data/financial_report.pdf", help="Path to evaluation PDF")
+    parser.add_argument("--pdf", default="data/cloud_architecture_handbook.pdf", help="Path to evaluation PDF")
     parser.add_argument("--ragas", action="store_true", help="Run Ragas metrics if available")
     parser.add_argument(
         "--no-faithfulness",

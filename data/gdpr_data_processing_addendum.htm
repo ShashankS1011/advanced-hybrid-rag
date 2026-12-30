@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>GDPR Data Processing Addendum (DPA v2026.1)</title>
+  <style>.clause { margin-bottom: 12px; }</style>
+</head>
+<body>
+  <article>
+    <h1>Data Processing Addendum (Regulation EU 2016/679)</h1>
+    <p>This Addendum governs processing of Customer Personal Data by HeliosVault Inc. ("Processor") on behalf of Customer ("Controller").</p>
+    <ol>
+      <li class="clause"><strong>Breach Notification:</strong> Processor shall notify Controller without undue delay and within <strong>72 hours</strong> (target SLA 24 hours) after becoming aware of a Personal Data Breach.</li>
+      <li class="clause"><strong>Data Residency &amp; International Transfers:</strong> Primary vector shards remain pinned to <code>eu-central-1</code> (Frankfurt). Any cross-border transfer relies on EU Standard Contractual Clauses (SCC Module Two: Controller-to-Processor) with a documented Transfer Impact Assessment (TIA).</li>
+      <li class="clause"><strong>Sub-processors:</strong> Processor gives at least <strong>30 calendar days</strong> advance written notice before onboarding a new sub-processor; Controller holds a 30-day objection right.</li>
+      <li class="clause"><strong>Post-Termination Deletion:</strong> Upon contract end, Processor purges all tenant backups and ChromaDB collections within <strong>30 days</strong> in compliance with <code>NIST SP 800-88 Rev. 1</code> cryptographic erasure.</li>
+    </ol>
+  </article>
+</body>
+</html>

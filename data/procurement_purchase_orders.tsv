@@ -1,0 +1,5 @@
+PO_Number	Vendor	Item_Description	Cost_Center	Amount_USD	Status	Delivery_SLA_Days
+PO-2026-101	Cloudflare Inc.	Workers Paid Pro Add-on (Annual)	CC-INFRA-01	60	APPROVED	1
+PO-2026-108	NCC Group	Q1 Gray-Box API Penetration Test	CC-SEC-04	24500	DELIVERED	21
+PO-2026-114	CoreWeave Partners	8x H100 SXM5 Standby Burst Node + SKU-HV-104 Optics	CC-AI-02	184000	APPROVED	14
+PO-2026-116	Datadog Inc.	APM & Distributed Tracing Overage Reserve	CC-SRE-03	12800	PENDING_CFO	7

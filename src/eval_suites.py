@@ -10,22 +10,35 @@ logger = logging.getLogger(__name__)
 
 SAMPLE_BENCHMARK = [
     {
-        "question": "What was the total revenue recorded by Acme Corporation in Q4 2025?",
-        "ground_truth": "Acme Corporation recorded a total net revenue of $12.5 Million in Q4 2025.",
-        "expected_terms": ["$12.5"],
+        "question": "What control-plane availability SLA and p99 read latency target does NebulaCloud guarantee?",
+        "ground_truth": (
+            "NebulaCloud guarantees 99.95% monthly control-plane availability with a p99 read latency target of 180 ms."
+        ),
+        "expected_terms": ["99.95%", "180 ms"],
         "expected_page": 1,
     },
     {
-        "question": "What was the operating expense and EBITDA margin?",
-        "ground_truth": "Operating expenses were $7.2 Million yielding an EBITDA margin of 28.5%.",
-        "expected_terms": ["$7.2", "28.5%"],
-        "expected_page": 1,
+        "question": "What is the Hot NVMe and Cold Archive storage rate per GB-month?",
+        "ground_truth": "Hot NVMe is billed at $0.115/GB-month and Cold Archive at $0.004/GB-month.",
+        "expected_terms": ["$0.115", "$0.004"],
+        "expected_page": 2,
     },
     {
-        "question": "What are the primary operational risks identified for FY2026?",
-        "ground_truth": "Key risks include cloud vendor supply chain constraints and increased electricity costs.",
-        "expected_terms": ["supply chain", "electricity"],
-        "expected_page": 1,
+        "question": "What triggers ERR_RAFT_QUORUM_409 and within how many seconds are stale leader leases fenced?",
+        "ground_truth": (
+            "ERR_RAFT_QUORUM_409 indicates a Raft consensus split-brain and stale leader leases fence within 12 seconds."
+        ),
+        "expected_terms": ["ERR_RAFT_QUORUM_409", "12 seconds"],
+        "expected_page": 3,
+    },
+    {
+        "question": "What are the primary FY2026 operational and capacity risks for NebulaCloud?",
+        "ground_truth": (
+            "Primary FY2026 risks include HBM3e GPU foundry supply allocation bottlenecks, "
+            "400GbE optical transceiver lead times extending to 18 weeks, and summer peak power grid curtailment."
+        ),
+        "expected_terms": ["HBM3e", "transceiver"],
+        "expected_page": 4,
     },
 ]
 

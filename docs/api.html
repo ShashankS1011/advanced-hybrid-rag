@@ -50,7 +50,7 @@
       <p>Run synchronous grounded Q&amp;A with optional <code>source_files</code> filtering inside multi-document workspaces and automatic <code>citation_verification</code>.</p>
       <pre><code>curl -X POST http://localhost:8000/query \
   -H "Content-Type: application/json" \
-  -d '{"question":"Summarize Q4 revenue","document_path":"financial_report.pdf","source_files":["financial_report.pdf"]}'</code></pre>
+  -d '{"question":"What SLA and p99 latency target does NebulaCloud guarantee?","document_path":"cloud_architecture_handbook.pdf","source_files":["cloud_architecture_handbook.pdf"]}'</code></pre>
     </div>
 
     <div class="endpoint">
@@ -63,7 +63,7 @@
       <p>Retrieve chunks once and compare answers side-by-side across up to 4 model/provider targets (such as Groq vs. local Ollama).</p>
       <pre><code>curl -X POST http://localhost:8000/compare \
   -H "Content-Type: application/json" \
-  -d '{"question":"What were EBITDA margins?","document_path":"financial_report.pdf","targets":[{"provider":"groq","model":"llama-3.1-8b-instant"},{"provider":"ollama","model":"llama3.2","base_url":"http://localhost:11434/v1"}]}'</code></pre>
+  -d '{"question":"What were FY2026 capacity risks?","document_path":"cloud_architecture_handbook.pdf","targets":[{"provider":"groq","model":"llama-3.1-8b-instant"},{"provider":"ollama","model":"llama3.2","base_url":"http://localhost:11434/v1"}]}'</code></pre>
     </div>
 
     <div class="endpoint">

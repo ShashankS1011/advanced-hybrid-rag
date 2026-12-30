@@ -1,0 +1,37 @@
+[
+  {
+    "flag": "adaptive_rerank_v2",
+    "enabled": true,
+    "rollout_percent": 100,
+    "owner": "retrieval-core",
+    "notes": "Balances exact BM25 identifiers against semantic vector similarity with FlashRank top-4 reranking."
+  },
+  {
+    "flag": "zero_key_fallback",
+    "enabled": true,
+    "rollout_percent": 100,
+    "owner": "api-platform",
+    "notes": "Degrades gracefully to retrieval_only page citations when upstream LLM providers return HTTP 429 or no API key exists."
+  },
+  {
+    "flag": "streaming_citations_sse",
+    "enabled": true,
+    "rollout_percent": 100,
+    "owner": "api-platform",
+    "notes": "Appends verified [Page X] spans and sentence-level citation audit status to final SSE event frame."
+  },
+  {
+    "flag": "pii_redactor_strict",
+    "enabled": true,
+    "rollout_percent": 25,
+    "owner": "trust-safety",
+    "notes": "Canary guardrail scrubbing SSN and IBAN tokens prior to external LLM dispatch."
+  },
+  {
+    "flag": "hyde_query_expansion",
+    "enabled": false,
+    "rollout_percent": 0,
+    "owner": "retrieval-labs",
+    "notes": "Disabled in production due to +420ms latency overhead without Recall@4 improvement over adaptive RRF."
+  }
+]

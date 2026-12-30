@@ -84,14 +84,14 @@ def test_streamlit_apptest_works_zero_key_in_retrieval_only_mode(monkeypatch):
     from src.config import settings
 
     fake_doc = Document(
-        page_content="Acme Corporation recorded net revenue of $12.5 Million in Q4 2025.",
-        metadata={"source_file": "financial_report.pdf", "page_number": 1, "relevance_score": 0.94},
+        page_content="NebulaCloud guarantees 99.95% monthly control-plane availability with p99 read latency <= 180 ms.",
+        metadata={"source_file": "cloud_architecture_handbook.pdf", "page_number": 1, "relevance_score": 0.94},
     )
 
     fake_pipe = MagicMock()
-    fake_pipe.metrics = {"document_pages": 1, "chunks_created": 3}
+    fake_pipe.metrics = {"document_pages": 4, "chunks_created": 5}
     fake_pipe.doc_id = "zero_key_doc"
-    fake_pipe.last_retrieval_meta = {"dense_weight": 0.3, "sparse_weight": 0.7, "sub_queries": ["Q4 revenue"]}
+    fake_pipe.last_retrieval_meta = {"dense_weight": 0.3, "sparse_weight": 0.7, "sub_queries": ["SLA targets"]}
     fake_pipe.get_cached_answer.return_value = None
     fake_pipe.retrieve_chunks.return_value = [fake_doc]
 
@@ -106,11 +106,11 @@ def test_streamlit_apptest_works_zero_key_in_retrieval_only_mode(monkeypatch):
     assert not at.exception
     # Workspace and starter prompt render even with zero API key
     assert any("Indexed Corpus" in md.value for md in at.markdown)
-    q4_btn = [b for b in at.button if b.label == "Q4 2025 Net Revenue"]
-    assert q4_btn
-    q4_btn[0].click().run()
+    sla_btn = [b for b in at.button if b.label == "SLA & Latency Targets"]
+    assert sla_btn
+    sla_btn[0].click().run()
     assert not at.exception
     assistant_msgs = [m for m in at.session_state["messages"] if m["role"] == "assistant"]
     assert assistant_msgs
     assert "[Page 1]" in assistant_msgs[-1]["content"]
-    assert "$12.5 Million" in assistant_msgs[-1]["content"]
+    assert "99.95%" in assistant_msgs[-1]["content"]

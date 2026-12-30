@@ -86,7 +86,7 @@ class HybridRAGMCPServer:
             targets = (
                 [document_paths]
                 if isinstance(document_paths, (str, os.PathLike))
-                else list(document_paths or ["data/financial_report.pdf"])
+                else list(document_paths or ["data/cloud_architecture_handbook.pdf"])
             )
             with optional_llm_init():
                 self.pipeline = RAGPipeline(targets[0] if len(targets) == 1 else targets)

@@ -1,0 +1,7 @@
+Config_ID,Retriever,Reranker,LLM_Model,Recall_At_4,MRR_At_4,Faithfulness,P95_Latency_ms,Cost_Per_1k_USD
+BM-01,Dense-Only (Chroma),None,llama-3.1-8b-instant,0.6,0.521,0.84,145,0.18
+BM-02,BM25-Only,None,llama-3.1-8b-instant,0.68,0.614,0.86,48,0.18
+BM-03,Static Hybrid 50/50,None,llama-3.1-8b-instant,0.74,0.692,0.89,110,0.18
+BM-04,Adaptive Hybrid + RRF,TinyBERT-L-2-v2,llama-3.1-8b-instant,0.85,0.812,0.95,162,0.19
+BM-05,Adaptive Hybrid + RRF,TinyBERT-L-2-v2,@cf/meta/llama-3.1-8b-instruct,0.85,0.812,0.94,210,0.0
+BM-06,Adaptive Hybrid + RRF,TinyBERT-L-2-v2,retrieval_only (zero-key),0.85,0.812,1.0,74,0.0

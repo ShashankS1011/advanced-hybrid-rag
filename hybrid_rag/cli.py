@@ -355,7 +355,9 @@ def _cmd_ingest(args: argparse.Namespace) -> int:
 def _cmd_mcp(args: argparse.Namespace) -> int:
     from hybrid_rag.mcp_server import HybridRAGMCPServer
 
-    doc_targets = [os.path.abspath(p) for p in args.documents] if args.documents else ["data/financial_report.pdf"]
+    doc_targets = (
+        [os.path.abspath(p) for p in args.documents] if args.documents else ["data/cloud_architecture_handbook.pdf"]
+    )
     server = HybridRAGMCPServer(doc_targets)
     server.serve_stdio()
     return 0
@@ -423,7 +425,7 @@ def build_parser() -> argparse.ArgumentParser:
     mcp_p.add_argument(
         "documents",
         nargs="*",
-        help="Optional document paths to preload (default: data/financial_report.pdf)",
+        help="Optional document paths to preload (default: data/cloud_architecture_handbook.pdf)",
     )
     mcp_p.set_defaults(handler=_cmd_mcp)
 

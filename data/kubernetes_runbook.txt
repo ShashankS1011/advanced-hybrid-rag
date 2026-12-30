@@ -1,0 +1,23 @@
+SRE KUBERNETES TROUBLESHOOTING RUNBOOK (v2.8)
+====================================================================
+
+1. OOMKilled (Container Exit Code 137)
+Symptom: Pods restart repeatedly with Reason=OOMKilled and Exit Code 137.
+Checks:
+  kubectl describe pod <pod-name> -n rag-prod | grep -A 6 "Last State"
+  kubectl top pod <pod-name> -n rag-prod
+Mitigation:
+  - Verify OMP_NUM_THREADS=2 and MKL_NUM_THREADS=2 for FastAPI/FlashRank containers.
+  - Raise memory limit from 1536Mi to 2048Mi if ingesting PDFs larger than 50 MB.
+  - Ensure DocumentIngestor chunk cache avoids keeping duplicate base64 pixmaps in RAM.
+
+2. CoreDNS SERVFAIL & Conntrack Exhaustion
+Symptom: Intermittent DNS lookup failures to chroma-service or workers.dev endpoints.
+Fix:
+  - Check sysctl net.netfilter.nf_conntrack_max (minimum recommended: 262144).
+  - Verify PodDisruptionBudget minAvailable <= 2 before node drains.
+
+3. etcd Maintenance & Defragmentation
+Command:
+  ETCDCTL_API=3 etcdctl --endpoints=https://127.0.0.1:2379 defrag --command-timeout=30s
+Escalation: Page #sre-primary (PagerDuty policy PD-RAG-01) if Raft commit duration exceeds 250 ms.

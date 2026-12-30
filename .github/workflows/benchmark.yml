@@ -40,11 +40,11 @@ jobs:
         run: |
           if [ -n "$GROQ_API_KEY" ]; then
             echo "artifact=rag-evaluation-report" >> "$GITHUB_OUTPUT"
-            python -m src.evaluate --pdf data/financial_report.pdf --output benchmark_report.json
+            python -m src.evaluate --pdf data/cloud_architecture_handbook.pdf --output benchmark_report.json
           else
             echo "::notice::GROQ_API_KEY is unset. Running the retrieval comparison only."
             echo "artifact=rag-retrieval-comparison" >> "$GITHUB_OUTPUT"
-            python -m src.evaluate --compare --pdf data/financial_report.pdf --output benchmark_report.json
+            python -m src.evaluate --compare --pdf data/cloud_architecture_handbook.pdf --output benchmark_report.json
           fi
 
       - name: Upload Benchmark Artifact
