@@ -147,6 +147,7 @@ Set the default in `.env` or with the Streamlit slider, or send `diversity_weigh
 - **Dual Interfaces, Python SDK (`hybrid_rag`), Async Jobs & Audit Export:** Installable Python SDK + `hybrid-rag` CLI (`serve`, `ui`, `query`, `eval`), Streamlit UI (`app.py`) with document-level workspace filtering, live telemetry chips, and Markdown/JSON audit export, plus an async FastAPI service (`src/api.py`) supporting `/upload`, `/upload/async`, `/jobs/{job_id}`, `/query`, `/stream`, `/compare`, `/documents/{doc_id}`, and `/metrics` (JSON & Prometheus).
 - **API & Prompt Security Guardrails:** Enforces prompt-injection regex filters, streaming 50 MB upload size guards, CWE-22 path whitelisting, constant-time opt-in `API_AUTH_TOKEN` verification, per-IP sliding-window RPM rate limits, configurable CORS, and zero stack-trace/secret exposure.
 - **Automated Evaluation & Faithfulness Scoring:** Reproducible 20-query public multi-corpus benchmark (`--suite public`), custom PDF comparison (`--compare`), and sentence-level faithfulness & hallucination checks (`compute_faithfulness_score`) in `src/evaluate.py`.
+- **Trust-First Demo UI:** Provider health is checked before the UI claims generation is connected, weak nearest passages trigger explicit abstention instead of verified citations, matched evidence spans are tied to the supporting chunk, and PDF grounding highlights the cited passage when it can be located.
 
 ---
 
