@@ -67,7 +67,9 @@ def check_import_rules():
 
 def config_env_vars():
     text = "\n".join(p.read_text(encoding="utf-8", errors="ignore") for p in (ROOT / "src").glob("*.py"))
-    return sorted(set(re.findall(r"\b[A-Z][A-Z0-9_]{2,}\b", text)))
+    env_names = set(re.findall(r"(?:os\.getenv|os\.environ\.get|environ\.get)\(\s*[\"']([A-Z][A-Z0-9_]{2,})[\"']", text))
+    env_names.update(re.findall(r"os\.environ\[\s*[\"']([A-Z][A-Z0-9_]{2,})[\"']\s*\]", text))
+    return sorted(env_names)
 
 
 def check_config_docs():
