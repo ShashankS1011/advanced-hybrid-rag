@@ -7,8 +7,6 @@ from typing import Any
 
 import streamlit as st
 
-from src.config import settings
-
 CUSTOM_CSS = """
     <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
@@ -318,16 +316,14 @@ CUSTOM_CSS = """
 def build_telemetry_html(telemetry: dict[str, Any]) -> str:
     """Formats query latency, cache, weight, and citation status badges as escaped HTML."""
     latency = float(telemetry.get("latency_s", 0.0) or 0.0)
-    cache_label = str(telemetry.get("cache", "Miss"))
+    cache_label = {"Hit": "Yes", "Hit (Instant)": "Yes", "Miss": "No"}.get(
+        str(telemetry.get("cache", "Miss")), str(telemetry.get("cache", "No"))
+    )
     chunks_count = int(telemetry.get("chunks", 0) or 0)
-    dense_w = float(telemetry.get("dense_weight", settings.DENSE_WEIGHT))
-    sparse_w = float(telemetry.get("sparse_weight", settings.SPARSE_WEIGHT))
-    mode = str(telemetry.get("mode", "Adaptive"))
-    sub_q = int(telemetry.get("sub_queries", 1) or 1)
     cit_status = telemetry.get("citation_status", "")
     evidence_coverage = telemetry.get("evidence_coverage")
     coverage_html = (
-        f'<span class="tel-chip">Evidence coverage {float(evidence_coverage):.0%}</span>'
+        f'<span class="tel-chip">Source match {float(evidence_coverage):.0%}</span>'
         if isinstance(evidence_coverage, (int, float))
         else ""
     )
@@ -335,26 +331,24 @@ def build_telemetry_html(telemetry: dict[str, Any]) -> str:
 
     if cit_status == "verified" and cited_pages:
         pages_tag = ", ".join(f"P{p}" for p in cited_pages)
-        cit_html = f'<span class="tel-chip tel-chip-accent">Citations: Verified ({html.escape(pages_tag)})</span>'
+        cit_html = f'<span class="tel-chip tel-chip-accent">Source check passed ({html.escape(pages_tag)})</span>'
     elif cit_status == "insufficient":
-        cit_html = '<span class="tel-chip">Evidence: Insufficient</span>'
+        cit_html = '<span class="tel-chip">Not enough source evidence</span>'
     elif cit_status == "weak":
-        cit_html = '<span class="tel-chip">Citations: Weak match</span>'
+        cit_html = '<span class="tel-chip">Source check is weak</span>'
     elif cit_status == "unverified":
-        cit_html = '<span class="tel-chip">Citations: Unverified</span>'
+        cit_html = '<span class="tel-chip">Source check failed</span>'
     elif cit_status == "uncited":
-        cit_html = '<span class="tel-chip">Citations: None</span>'
+        cit_html = '<span class="tel-chip">No source shown</span>'
     else:
         cit_html = ""
 
     cache_cls = "tel-chip tel-chip-accent" if "Hit" in cache_label else "tel-chip"
     return (
         '<div class="telemetry-bar">'
-        f'<span class="tel-chip">Latency {latency:.2f}s</span>'
-        f'<span class="{cache_cls}">Cache: {html.escape(cache_label)}</span>'
-        f'<span class="tel-chip">Evidence Chunks: {chunks_count}</span>'
-        f'<span class="tel-chip">{html.escape(mode)} ({dense_w:.1f} Dense / {sparse_w:.1f} Sparse)</span>'
-        f'<span class="tel-chip">Sub-queries: {sub_q}</span>'
+        f'<span class="tel-chip">Time {latency:.2f}s</span>'
+        f'<span class="{cache_cls}">Saved answer: {html.escape(cache_label)}</span>'
+        f'<span class="tel-chip">Sources checked: {chunks_count}</span>'
         f"{coverage_html}"
         f"{cit_html}"
         "</div>"
@@ -377,7 +371,7 @@ def build_chunk_card_html(
     quote_html = ""
     if matched_quotes:
         safe_quote = html.escape(str(matched_quotes[0]))
-        quote_html = f'<div class="chunk-span"><strong>Matched Span:</strong> &ldquo;{safe_quote}&rdquo;</div>'
+        quote_html = f'<div class="chunk-span"><strong>Exact text found:</strong> &ldquo;{safe_quote}&rdquo;</div>'
 
     try:
         score_value = max(0.0, min(1.0, float(src.get("score"))))
@@ -387,10 +381,10 @@ def build_chunk_card_html(
     return (
         '<div class="chunk-card">'
         '<div class="chunk-header">'
-        f"<span>Evidence {idx} · {fname} · Page {page}</span>"
-        f'<span class="chunk-score">Relevance {score}</span>'
+        f"<span>Source {idx} · {fname} · Page {page}</span>"
+        f'<span class="chunk-score">Match {score}</span>'
         "</div>"
-        f'<div class="score-track" role="img" aria-label="Relevance {score_width} percent">'
+        f'<div class="score-track" role="img" aria-label="Match {score_width} percent">'
         f'<div class="score-fill" style="width:{score_width}%"></div></div>'
         f'<div class="chunk-body">{safe_excerpt}</div>'
         f"{quote_html}"
@@ -418,10 +412,10 @@ def render_chunk_cards(sources: list[dict[str, Any]], evidence_spans: list[dict[
             key = (str(span.get("file", "")), str(span.get("page", "")))
             fallback_quotes.setdefault(key, []).append(quote)
 
-    with st.expander(f"Source Evidence and Relevance Scores ({len(sources)} chunks)"):
+    with st.expander(f"Sources used ({len(sources)})"):
         st.markdown(
-            '<p class="evidence-note">Scores show relative retrieval strength. '
-            "Matched spans show the exact passage used for citation checking.</p>",
+            '<p class="evidence-note">Match shows how closely each source fits your question. '
+            "Highlighted text shows the exact words used for the answer.</p>",
             unsafe_allow_html=True,
         )
         used_fallback: set[tuple[str, str]] = set()

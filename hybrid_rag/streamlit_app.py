@@ -142,14 +142,14 @@ def _render_pdf_page_preview(
     if not options:
         return
     label = (
-        f"Nearest PDF Pages for Inspection ({len(options)} page(s))"
+        f"Closest PDF pages to inspect ({len(options)} page(s))"
         if insufficient_evidence
-        else f"Visual PDF Grounding ({len(options)} cited page(s))"
+        else f"See it in the PDF ({len(options)} source page(s))"
     )
     with st.expander(label):
         labels = [f"{fname} — Page {pg}" for fname, pg, _ in options]
         chosen_idx = st.selectbox(
-            "Inspect rendered PDF page:",
+            "Choose a page:",
             range(len(options)),
             format_func=lambda idx: labels[idx],
             key=f"pdf_preview_{key_prefix}",
@@ -166,9 +166,9 @@ def _render_pdf_page_preview(
             )
             caption = f"{_display_document_name(fname)} · Page {pg}"
             if highlight_count:
-                caption += f" · {highlight_count} evidence highlight(s)"
+                caption += f" · {highlight_count} highlighted source(s)"
             else:
-                caption += " · exact highlight unavailable"
+                caption += " · exact highlight not found"
             st.image(png_bytes, caption=caption, use_container_width=True)
         except Exception as exc:
             st.caption(f"Page preview unavailable: {sanitize_error_message(exc)}")
@@ -179,7 +179,7 @@ def get_daily_usage_tracker():
     return {"date": str(datetime.date.today()), "count": 0}
 
 
-@st.cache_resource(show_spinner="Indexing workspace and loading FlashRank cross-encoder...")
+@st.cache_resource(show_spinner="Preparing your documents...")
 def get_pipeline(paths: tuple[str, ...], content_hash: str):
     from src.pipeline import RAGPipeline, optional_llm_init
 
@@ -206,7 +206,11 @@ def main() -> None:
     provider_health = (
         _provider_health(active_key)
         if provider_configured
-        else {"status": "not_configured", "available": False, "message": "No generation provider is configured."}
+        else {
+            "status": "not_configured",
+            "available": False,
+            "message": "Written answers are not set up. Source search is on.",
+        }
     )
     if (
         st.session_state.get("generation_unavailable_fingerprint")
@@ -217,7 +221,7 @@ def main() -> None:
         provider_health = {
             "status": "unavailable",
             "available": False,
-            "message": "Generation is unavailable right now. Retrieval Only mode is active.",
+            "message": "Written answers are unavailable right now. Source search is on.",
         }
     provider_ready = bool(provider_health.get("available"))
 
@@ -235,7 +239,7 @@ def main() -> None:
         st.markdown(
             """
             <div class="brand-box">
-                <p class="brand-title">Hybrid RAG Studio</p>
+                <p class="brand-title">Document Answers</p>
                 <p class="brand-subtitle">v1.6.0 | MIT Open Source</p>
             </div>
             """,
@@ -252,11 +256,11 @@ def main() -> None:
                 f"""
                 <div class="status-card">
                     <div class="status-row">
-                        <span style="font-size:0.78rem;font-weight:600;color:#CBD5E1;">Inference Engine</span>
-                        <span class="status-pill pill-online"><span class="dot dot-online"></span>Connected</span>
+                        <span style="font-size:0.78rem;font-weight:600;color:#CBD5E1;">Answer service</span>
+                        <span class="status-pill pill-online"><span class="dot dot-online"></span>Ready</span>
                     </div>
-                    <p class="meta-line">Provider: {html.escape(settings.LLM_PROVIDER.upper())} | {html.escape(settings.active_model_name)}</p>
-                    <p class="meta-line">Daily generation quota: {remaining_daily}/{settings.DAILY_GLOBAL_QUERY_LIMIT} remaining</p>
+                    <p class="meta-line">Written answers are ready.</p>
+                    <p class="meta-line">Written answers left today: {remaining_daily}/{settings.DAILY_GLOBAL_QUERY_LIMIT} remaining</p>
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -264,14 +268,14 @@ def main() -> None:
             st.progress(quota_ratio)
         else:
             missing_hint = str(
-                provider_health.get("message") or "Generation is unavailable. Retrieval Only Search is active."
+                provider_health.get("message") or "Written answers are unavailable. Source search is on."
             )
             st.markdown(
                 f"""
                 <div class="status-card">
                     <div class="status-row">
-                        <span style="font-size:0.78rem;font-weight:600;color:#CBD5E1;">Inference Engine</span>
-                        <span class="status-pill pill-offline"><span class="dot dot-offline"></span>Retrieval Only</span>
+                        <span style="font-size:0.78rem;font-weight:600;color:#CBD5E1;">Answer service</span>
+                        <span class="status-pill pill-offline"><span class="dot dot-offline"></span>Source search only</span>
                     </div>
                     <p class="meta-line">{html.escape(missing_hint)}</p>
                 </div>
@@ -280,26 +284,26 @@ def main() -> None:
             )
 
         answer_mode_choice = st.radio(
-            "Answer Mode",
-            options=["Auto (LLM + Fallback)", "Retrieval-Only (No LLM)"],
+            "How should answers appear?",
+            options=["Write an answer for me", "Show sources only"],
             index=0 if provider_ready else 1,
             key=f"answer_mode_{provider_health.get('status', 'unknown')}",
-            help="Auto uses the configured generation provider and falls back to evidence when generation is unavailable. Retrieval Only never calls an LLM.",
+            help="Choose a written answer, or see the exact source text without a written answer.",
         )
         if provider_configured and not provider_ready:
-            st.caption("Generation health check failed, so evidence search is the active demo path.")
+            st.caption("Written answers are unavailable right now, so source search is on.")
 
-        st.subheader("Document Source")
+        st.subheader("Choose documents")
         allowed_exts = sorted(SUPPORTED_UPLOAD_EXTENSIONS)
         allowed_ext_labels = ", ".join(allowed_exts)
         uploaded_files = st.file_uploader(
             f"Upload documents ({allowed_ext_labels})",
             type=[ext.lstrip(".") for ext in allowed_exts],
             accept_multiple_files=True,
-            help="Upload one or multiple files up to 50 MB each. Collections are isolated per workspace.",
+            help="Upload one or more files, up to 50 MB each.",
         )
         st.caption(
-            "Privacy: uploaded files are stored in this app workspace for indexing. "
+            "Privacy: uploaded files are stored in this app so they can be searched. "
             "Do not upload confidential documents to a public demo."
         )
 
@@ -317,10 +321,10 @@ def main() -> None:
             else available_library_files[:1]
         )
         selected_library_files = st.multiselect(
-            "Or select from data/ library",
+            "Or choose a sample document",
             options=available_library_files,
             default=default_selection,
-            help="Combine multiple library documents for cross-document Q&A. Chat history is kept separately for each workspace.",
+            help="You can choose more than one sample. Each document set keeps its own chat.",
             format_func=_display_document_name,
         )
 
@@ -396,7 +400,7 @@ def main() -> None:
                 f"""
                 <div class="status-card" style="margin-top:0.5rem;">
                     <div class="status-row">
-                        <span style="font-size:0.76rem;color:#A8B3C7;">Indexed Workspace</span>
+                        <span style="font-size:0.76rem;color:#A8B3C7;">Ready to search</span>
                         <span class="meta-line" style="margin:0;">{len(doc_paths)} document(s)</span>
                     </div>
                     <p style="font-size:0.83rem;font-weight:600;color:#F8FAFC;margin:0.15rem 0 0 0;word-break:break-word;">
@@ -411,10 +415,10 @@ def main() -> None:
         selected_doc_filters: list[str] = []
         if len(workspace_filenames) > 1:
             selected_doc_filters = st.multiselect(
-                "Filter Query by Document(s)",
+                "Search only these documents",
                 options=workspace_filenames,
                 default=[],
-                help="Optionally restrict retrieval to specific files within the loaded multi-document workspace.",
+                help="Leave empty to search every selected document.",
             )
 
         compare_mode = False
@@ -424,88 +428,88 @@ def main() -> None:
         target_b_model = "llama-3.3-70b-versatile"
         target_b_url = settings.LLM_BASE_URL
 
-        with st.expander("Side-by-Side Model Comparison", expanded=False):
+        with st.expander("Compare two answer services", expanded=False):
             compare_mode = st.toggle(
-                "Compare two providers/models per query",
+                "Compare answers side by side",
                 value=False,
-                help="Retrieve evidence once and compare two hosted models. Local Ollama remains available for local runs.",
+                help="Ask once and compare two written answers using the same sources.",
             )
             if compare_mode:
                 target_a_provider = st.selectbox(
-                    "Model A Provider", ["groq", "cloudflare", "ollama", "openai_compatible"], index=0
+                    "First service", ["groq", "cloudflare", "ollama", "openai_compatible"], index=0
                 )
-                target_a_model = st.text_input("Model A Name", value=settings.GROQ_MODEL)
+                target_a_model = st.text_input("First model name", value=settings.GROQ_MODEL)
                 target_b_provider = st.selectbox(
-                    "Model B Provider", ["groq", "cloudflare", "ollama", "openai_compatible"], index=0
+                    "Second service", ["groq", "cloudflare", "ollama", "openai_compatible"], index=0
                 )
                 default_b_model = "llama3.2" if target_b_provider == "ollama" else target_b_model
-                target_b_model = st.text_input("Model B Name", value=default_b_model)
+                target_b_model = st.text_input("Second model name", value=default_b_model)
                 default_b_url = target_b_url or ("http://localhost:11434/v1" if target_b_provider == "ollama" else "")
-                target_b_url = st.text_input("Model B Base URL (Ollama / Cloudflare / OpenAI)", value=default_b_url)
+                target_b_url = st.text_input("Second service address", value=default_b_url)
                 if target_b_provider == "ollama" and "localhost" in target_b_url:
-                    st.warning("Local Ollama only works when this app runs on the same machine as Ollama.")
+                    st.warning("This local option only works when the app runs on your own computer.")
 
-        with st.expander("Retrieval & Model Settings", expanded=False):
+        with st.expander("Advanced settings", expanded=False):
             adaptive_retrieval = st.toggle(
-                "Adaptive Hybrid Weights",
+                "Smart search balance",
                 value=True,
                 key="setting_adaptive_retrieval",
-                help="Dynamically tilts weights toward BM25 for numeric/table queries or toward dense vectors for conceptual questions.",
+                help="Automatically balances exact words, numbers, and meaning when searching.",
             )
             settings.ENABLE_ADAPTIVE_RETRIEVAL = adaptive_retrieval
 
             enable_cache = st.toggle(
-                "Semantic Query Cache",
+                "Remember repeated questions",
                 value=True,
                 key="setting_enable_cache",
-                help="Caches repeated standalone questions in memory without consuming API quota.",
+                help="Reuse a recent answer when you ask the same question again.",
             )
             settings.ENABLE_QUERY_CACHE = enable_cache
 
             rerank_top_n = st.slider(
-                "Rerank Top-N Chunks",
+                "Sources to check",
                 min_value=1,
                 max_value=10,
                 value=4,
                 key="setting_rerank_top_n",
-                help="Candidate chunks passed to FlashRank cross-encoder.",
+                help="How many matching sections the app checks before answering.",
             )
             score_threshold = st.slider(
-                "Confidence Score Threshold",
+                "Minimum source match",
                 min_value=0.0,
                 max_value=0.95,
                 value=0.0,
                 step=0.05,
                 key="setting_score_threshold",
-                help="Minimum blended relevance score required before passing chunks to the LLM.",
+                help="Higher values are stricter. Lower values show more possible sources.",
             )
             diversity_weight = st.slider(
-                "Diversity Weight (MMR)",
+                "Show varied sources",
                 min_value=0.0,
                 max_value=1.0,
                 value=0.0,
                 step=0.05,
                 key="setting_diversity_weight",
-                help="Raise it when repeated passages crowd out other sources. 0 ranks by relevance alone.",
+                help="Raise this when similar passages crowd out other useful sources.",
             )
             temperature = st.slider(
-                "LLM Temperature",
+                "Answer creativity",
                 min_value=0.0,
                 max_value=1.0,
                 value=0.1,
                 step=0.05,
                 key="setting_temperature",
-                help="Lower values yield more deterministic, grounded answers.",
+                help="Lower values keep written answers closer to the document.",
             )
             settings.RERANK_TOP_N = rerank_top_n
             settings.SCORE_THRESHOLD = score_threshold
             settings.MMR_DIVERSITY_WEIGHT = diversity_weight
             settings.TEMPERATURE = temperature
             if temperature > 0.5:
-                st.warning("High temperature can make factual answers less consistent.")
+                st.warning("Higher creativity can make factual answers less consistent.")
             if score_threshold > 0.8:
-                st.info("A very high threshold may return no evidence. Lower it if answers become empty.")
-            if st.button("Reset settings to defaults", use_container_width=True):
+                st.info("This setting is very strict and may hide useful sources.")
+            if st.button("Reset advanced settings", use_container_width=True):
                 st.session_state["setting_adaptive_retrieval"] = True
                 st.session_state["setting_enable_cache"] = True
                 st.session_state["setting_rerank_top_n"] = 4
@@ -522,15 +526,15 @@ def main() -> None:
             existing_messages = st.session_state.get("messages", []) if previous_ws_key is None else []
             st.session_state["messages"] = messages_by_doc.setdefault(ws_key, existing_messages)
             if previous_ws_key:
-                st.caption("Workspace changed. Chat history is kept separately for each workspace.")
+                st.caption("Document set changed. Each document set keeps its own chat.")
 
-        export_fmt = st.radio("Export Format", options=["Markdown", "JSON"], horizontal=True)
+        export_fmt = st.radio("Download format", options=["Markdown", "JSON"], horizontal=True)
         col_exp, col_clr = st.columns(2)
         with col_exp:
             if st.session_state.get("messages"):
                 if export_fmt == "Markdown":
-                    export_payload = "# Conversation & Retrieval Audit Report\n\n"
-                    export_payload += f"**Workspace:** {st.session_state.get('active_doc_name', 'Document')}\n"
+                    export_payload = "# Document Answers Chat\n\n"
+                    export_payload += f"**Document:** {st.session_state.get('active_doc_name', 'Document')}\n"
                     export_payload += f"**Timestamp:** {datetime.datetime.now().isoformat()}\n\n---\n\n"
                     for msg in st.session_state.messages:
                         role = "User" if msg["role"] == "user" else "Assistant"
@@ -538,19 +542,19 @@ def main() -> None:
                         tel = msg.get("telemetry")
                         if isinstance(tel, dict):
                             export_payload += (
-                                f"- **Telemetry:** Latency {tel.get('latency_s', 0.0):.2f}s | "
-                                f"Cache: {tel.get('cache', 'Miss')} | "
-                                f"Chunks: {tel.get('chunks', 0)} | "
-                                f"Citations: {tel.get('citation_status', 'N/A')}\n"
+                                f"- **Answer details:** Time {tel.get('latency_s', 0.0):.2f}s | "
+                                f"Saved answer: {tel.get('cache', 'Miss')} | "
+                                f"Sources checked: {tel.get('chunks', 0)} | "
+                                f"Source check: {tel.get('citation_status', 'N/A')}\n"
                             )
                         srcs = msg.get("sources") or []
                         if srcs:
-                            export_payload += "- **Retrieved Evidence:**\n"
+                            export_payload += "- **Sources:**\n"
                             for s_idx, src in enumerate(srcs, 1):
                                 excerpt = str(src.get("text", "")).replace("\n", " ")[:240]
                                 export_payload += (
-                                    f"  - Chunk #{s_idx} (`{src.get('file', 'Document')}`, "
-                                    f"Page {src.get('page', 'N/A')}, Score {src.get('score', 'N/A')}): {excerpt}\n"
+                                    f"  - Source {s_idx} (`{src.get('file', 'Document')}`, "
+                                    f"Page {src.get('page', 'N/A')}, Match {src.get('score', 'N/A')}): {excerpt}\n"
                                 )
                             export_payload += "\n"
                     export_ext, export_mime = "md", "text/markdown"
@@ -583,7 +587,7 @@ def main() -> None:
             ):
                 st.session_state["confirm_clear_chat"] = True
         if st.session_state.get("confirm_clear_chat"):
-            st.warning("Clear this workspace chat? You can undo immediately after clearing.")
+            st.warning("Clear this chat? You can undo immediately after clearing.")
             confirm_col, cancel_col = st.columns(2)
             with confirm_col:
                 if st.button("Confirm clear", use_container_width=True):
@@ -607,7 +611,7 @@ def main() -> None:
 
         st.caption(
             "[GitHub Repository](https://github.com/ShashankS1011/advanced-hybrid-rag) | "
-            "[Good First Issues](https://github.com/ShashankS1011/advanced-hybrid-rag/issues?q=is%3Aopen+label%3A%22good+first+issue%22)"
+            "[Beginner issues](https://github.com/ShashankS1011/advanced-hybrid-rag/issues?q=is%3Aopen+label%3A%22good+first+issue%22)"
         )
 
     # --- Top Hero Bar ---
@@ -615,16 +619,15 @@ def main() -> None:
     with head_left:
         st.markdown(
             """
-            <h1 class="hero-title">Advanced Hybrid RAG Engine</h1>
+            <h1 class="hero-title">Ask Your Documents</h1>
             <p class="hero-sub">
-                Ask documents and see the evidence. Hybrid BM25 and vector retrieval, FlashRank reranking,
-                inspectable citations, and honest abstention when the document does not contain an answer.
+                Ask a question in plain words. See the answer, check the exact source, and get a clear no answer when the document does not say.
             </p>
             <div class="stack-badges">
-                <span class="stack-badge">PyMuPDF Tables + Multi-Format</span>
-                <span class="stack-badge">BM25 + ChromaDB</span>
-                <span class="stack-badge">FlashRank TinyBERT</span>
-                <span class="stack-badge">Prompt Security Guardrails</span>
+                <span class="stack-badge">PDF and office files</span>
+                <span class="stack-badge">Exact source check</span>
+                <span class="stack-badge">Highlighted pages</span>
+                <span class="stack-badge">Honest no answer</span>
             </div>
             """,
             unsafe_allow_html=True,
@@ -632,15 +635,14 @@ def main() -> None:
 
     with head_right:
         supported_list = ", ".join(f"`{ext}`" for ext in sorted(SUPPORTED_UPLOAD_EXTENSIONS))
-        with st.popover("About & Stack", use_container_width=True):
-            st.markdown("**Architecture Pipeline**")
+        with st.popover("How it works", use_container_width=True):
+            st.markdown("**Three simple steps**")
             st.markdown(
                 f"""
-                1. **Ingestion:** Extracts PDFs with layout tables plus {supported_list} using SHA-256 collection isolation.
-                2. **Adaptive Retrieval:** Shifts BM25 vs. dense vector weights automatically based on numeric vs. conceptual query intent.
-                3. **Cross-Encoder Reranking:** Rescores candidates via FlashRank `ms-marco-TinyBERT-L-2-v2`.
-                4. **Security Guardrails:** Enforces injection filters, request cooldowns, session and daily quotas, and credential redaction.
-                5. **Privacy:** Uploaded files are stored in the app workspace for indexing. Do not upload confidential documents to a public demo.
+                1. **Choose a document.** Use a sample or upload your own file. Supported files include {supported_list}.
+                2. **Ask in plain words.** The app searches for the most relevant sections.
+                3. **Check the source.** Open the highlighted page before trusting the answer.
+                4. **Privacy:** Uploaded files are stored in this app so they can be searched. Do not upload confidential documents to a public demo.
                 """
             )
             st.markdown(
@@ -650,10 +652,7 @@ def main() -> None:
             )
 
     if not provider_ready:
-        st.info(
-            "Retrieval Only demo is active. You can search evidence, inspect citations, and test abstention "
-            "without a generation provider."
-        )
+        st.info("Source search is on. Ask a question and check the exact source without written answers.")
     if doc_paths and all(os.path.exists(p) for p in doc_paths):
         try:
             pipeline = get_pipeline(doc_paths, doc_hash)
@@ -662,30 +661,29 @@ def main() -> None:
             ext_badge = (
                 Path(doc_paths[0]).suffix.upper().lstrip(".") if len(doc_paths) == 1 else f"{len(doc_paths)} FILES"
             )
-            adaptive_mode = "Adaptive" if settings.ENABLE_ADAPTIVE_RETRIEVAL else "Static"
 
             st.markdown(
                 f"""
                 <div class="kpi-grid">
                     <div class="kpi-card">
-                        <div class="kpi-label">Active Document</div>
+                        <div class="kpi-label">Document</div>
                         <div class="kpi-value">{html.escape(_display_document_name(active_doc_name))}</div>
-                        <div class="kpi-hint">{html.escape(ext_badge)} · workspace isolated</div>
+                        <div class="kpi-hint">{html.escape(ext_badge)} · ready to search</div>
                     </div>
                     <div class="kpi-card">
-                        <div class="kpi-label">Indexed Corpus</div>
-                        <div class="kpi-value">{doc_pages} {"Page" if doc_pages == 1 else "Pages"} / {doc_chunks} {"Chunk" if doc_chunks == 1 else "Chunks"}</div>
-                        <div class="kpi-hint">all-MiniLM-L6-v2 + BM25</div>
+                        <div class="kpi-label">Document size</div>
+                        <div class="kpi-value">{doc_pages} {"Page" if doc_pages == 1 else "Pages"} / {doc_chunks} {"Section" if doc_chunks == 1 else "Sections"}</div>
+                        <div class="kpi-hint">ready for questions</div>
                     </div>
                     <div class="kpi-card">
-                        <div class="kpi-label">Reranking Policy</div>
-                        <div class="kpi-value">Top-{settings.RERANK_TOP_N} ({html.escape(adaptive_mode)})</div>
-                        <div class="kpi-hint">ms-marco-TinyBERT-L-2-v2</div>
+                        <div class="kpi-label">Sources checked</div>
+                        <div class="kpi-value">{settings.RERANK_TOP_N} best matches</div>
+                        <div class="kpi-hint">checked before answering</div>
                     </div>
                     <div class="kpi-card">
-                        <div class="kpi-label">Session Usage</div>
+                        <div class="kpi-label">Questions used</div>
                         <div class="kpi-value">{st.session_state.get("session_queries", 0)} / {settings.MAX_SESSION_QUERIES} Used</div>
-                        <div class="kpi-hint">Temp {settings.TEMPERATURE:.2f} | Cache {"On" if settings.ENABLE_QUERY_CACHE else "Off"}</div>
+                        <div class="kpi-hint">in this visit</div>
                     </div>
                 </div>
                 """,
@@ -700,10 +698,9 @@ def main() -> None:
                 st.markdown(
                     f"""
                     <div class="welcome-box">
-                        <p class="welcome-title">Ready to query {html.escape(_display_document_name(active_doc_name))}</p>
+                        <p class="welcome-title">Try asking about {html.escape(_display_document_name(active_doc_name))}</p>
                         <p class="welcome-desc">
-                            Guided demo: ask for the SLA, inspect the highlighted source, raise the confidence
-                            threshold, then try the unanswerable question to see abstention.
+                            Start with a sample question, open the highlighted source, then try a question the document cannot answer.
                         </p>
                     </div>
                     """,
@@ -713,20 +710,20 @@ def main() -> None:
             if active_doc_name == "cloud_architecture_handbook.pdf":
                 qcol1, qcol2 = st.columns(2)
                 with qcol1:
-                    if st.button("SLA & Latency Targets", use_container_width=True):
+                    if st.button("Service promise and speed", use_container_width=True):
                         st.session_state["pending_query"] = (
                             "What control-plane availability SLA and p99 read latency target does NebulaCloud guarantee?"
                         )
-                    if st.button("FY2026 Capacity Risks", use_container_width=True):
+                    if st.button("Risks next year", use_container_width=True):
                         st.session_state["pending_query"] = (
                             "What are the primary operational risks and mitigation POs identified for FY2026?"
                         )
                 with qcol2:
-                    if st.button("Storage Tier Pricing", use_container_width=True):
+                    if st.button("Storage prices", use_container_width=True):
                         st.session_state["pending_query"] = (
                             "What are the Hot NVMe, Warm Object, and Cold Archive storage rates per GB-month?"
                         )
-                    if st.button("Try an Unanswerable Question", use_container_width=True):
+                    if st.button("Question with no answer", use_container_width=True):
                         st.session_state["pending_query"] = "What is the CEO favorite color?"
 
             for message_index, message in enumerate(st.session_state.messages):
@@ -749,7 +746,7 @@ def main() -> None:
                             ),
                         )
                     if message["role"] == "assistant":
-                        with st.expander("Answer tools"):
+                        with st.expander("Save or rate this answer"):
                             st.download_button(
                                 "Download this answer",
                                 data=str(message["content"]),
@@ -783,9 +780,7 @@ def main() -> None:
                 last_time = st.session_state.get("last_query_time", 0.0)
                 last_query = st.session_state.get("last_query_text", "")
                 if last_query == user_query.strip() and (now - last_time) < 4.0:
-                    st.warning(
-                        "Duplicate query detected. Please wait a moment before re-submitting identical requests."
-                    )
+                    st.warning("You just asked that. Please wait a moment before asking again.")
                     st.stop()
 
                 if (now - last_time) < settings.RATE_LIMIT_SECONDS:
@@ -802,16 +797,16 @@ def main() -> None:
                     )
                     st.stop()
 
-                force_retrieval_only = answer_mode_choice == "Retrieval-Only (No LLM)"
+                force_retrieval_only = answer_mode_choice == "Show sources only"
                 quota_exhausted = usage_tracker["count"] >= settings.DAILY_GLOBAL_QUERY_LIMIT
                 use_retrieval_only = bool(force_retrieval_only or not provider_ready or quota_exhausted)
                 ro_notice = None
                 if force_retrieval_only:
-                    ro_notice = "Evidence found in the document:"
+                    ro_notice = "What the document says:"
                 elif not provider_ready:
-                    ro_notice = "Evidence found in the document:"
+                    ro_notice = "What the document says:"
                 elif quota_exhausted:
-                    ro_notice = "Daily generation quota reached. Evidence found in the document:"
+                    ro_notice = "Today written answer limit is reached. What the document says:"
 
                 st.session_state.last_query_time = now
                 st.session_state.last_query_text = user_query.strip()
@@ -867,7 +862,7 @@ def main() -> None:
                                     else:
                                         st.markdown(entry["answer"])
                                         st.caption(
-                                            f"Latency: {entry['latency_ms']:.0f} ms | Citations: {entry['citation_verification'].get('status', 'n/a')}"
+                                            f"Latency: {entry['latency_ms']:.0f} ms | Source check: {entry['citation_verification'].get('status', 'n/a')}"
                                         )
                                         summary_parts.append(
                                             f"**{entry['label']}** ({entry['latency_ms']:.0f} ms):\n{entry['answer']}"
@@ -914,7 +909,7 @@ def main() -> None:
                                 retrieval_meta = getattr(pipeline, "last_retrieval_meta", {})
                                 st.session_state.session_queries = session_count + 1
                             else:
-                                with st.spinner("Retrieving candidates and reranking with FlashRank..."):
+                                with st.spinner("Searching your documents..."):
                                     docs = (
                                         pipeline.retrieve_chunks(
                                             user_query, prior_history, doc_filter=selected_doc_filters
@@ -996,7 +991,7 @@ def main() -> None:
                                         full_answer = format_retrieval_only_answer(
                                             user_query,
                                             docs,
-                                            notice="Generation is unavailable right now. Evidence found in the document:",
+                                            notice="Generation is unavailable right now. What the document says:",
                                         )
                                         st.markdown(full_answer)
                                         cache_label = "Retrieval-Only Fallback"
