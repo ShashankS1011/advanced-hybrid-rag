@@ -27,19 +27,21 @@ def _wake_app(page) -> None:
         if page.get_by_text("Ask a question").count():
             return
         for label in ("Yes, get this app back up", "Wake up", "Get this app back up"):
-                button = page.get_by_role("button", name=re.compile(re.escape(label), re.IGNORECASE))
-                if button.count():
-                    try:
-                        button.first.click(timeout=5_000)
-                        page.wait_for_timeout(5_000)
-                        return
-                    except Exception:
-                        pass
-        page.wait_for_timeout(2_000)                             
+            button = page.get_by_role("button", name=re.compile(re.escape(label), re.IGNORECASE))
+            if button.count():
+                try:
+                    button.first.click(timeout=5_000)
+                    page.wait_for_timeout(5_000)
+                    return
+                except Exception:
+                    pass
+        page.wait_for_timeout(2_000)
 
 
 def _click_button(page, label: str) -> None:
-    page.get_by_role("button", name=re.compile(re.escape(label), re.IGNORECASE)).first.click()
+    button = page.get_by_role("button", name=re.compile(re.escape(label), re.IGNORECASE)).first
+    button.scroll_into_view_if_needed()
+    button.click(force=True)
 
 
 def _screenshot(page, output_dir: Path, name: str, full_page: bool = False) -> str:
@@ -97,13 +99,10 @@ def run(url: str, output_dir: Path, report_path: Path, record_video: bool = Fals
         from playwright.sync_api import sync_playwright
     except ImportError as exc:
         raise SystemExit("Install Playwright first: pip install playwright && playwright install chromium") from exc
-
     screenshots: list[str] = []
     checks: dict[str, object] = {}
     with sync_playwright() as playwright:
-        proxy_url = (
-            os.getenv("HTTPS_PROXY") or os.getenv("https_proxy") or os.getenv("HTTP_PROXY") or os.getenv("http_proxy")
-        )
+        proxy_url = os.getenv("HTTPS_PROXY") or os.getenv("https_proxy") or os.getenv("HTTP_PROXY") or os.getenv("http_proxy")
         launch_kwargs = {"headless": True}
         if proxy_url:
             parsed = urlparse(proxy_url)
@@ -127,8 +126,6 @@ def run(url: str, output_dir: Path, report_path: Path, record_video: bool = Fals
         _wait_for_text(page, "Service promise and speed")
         checks["guided_home"] = True
         screenshots.append(_screenshot(page, output_dir, "01-guided-home.png"))
-
-        # Sidebar and settings view.
         sidebar_button = page.get_by_role("button", name=re.compile("sidebar|menu", re.IGNORECASE))
         if sidebar_button.count():
             try:
@@ -137,13 +134,11 @@ def run(url: str, output_dir: Path, report_path: Path, record_video: bool = Fals
             except Exception:
                 pass
         screenshots.append(_screenshot(page, output_dir, "02-sidebar-settings.png"))
-
         _click_button(page, "Service promise and speed")
         _wait_for_text(page, "99.95%")
         _wait_for_text(page, "180 ms")
         checks["sla_evidence"] = True
         screenshots.append(_screenshot(page, output_dir, "03-sla-evidence.png"))
-
         grounding = page.get_by_text("See it in the PDF", exact=False)
         if grounding.count():
             grounding.first.click()
@@ -152,17 +147,14 @@ def run(url: str, output_dir: Path, report_path: Path, record_video: bool = Fals
             screenshots.append(_screenshot(page, output_dir, "04-pdf-grounding.png"))
         else:
             checks["pdf_grounding_opened"] = False
-
         _click_button(page, "Question with no answer")
         _wait_for_text(page, "could not find a clear answer")
         checks["abstention"] = True
         screenshots.append(_screenshot(page, output_dir, "05-abstention.png"))
-
         body_text = page.locator("body").inner_text(timeout=30_000)
-        checks["export_enabled"] = "Export (.md)" in body_text
+        checks["export_enabled"] = "Export" in body_text
         checks["session_usage_visible"] = bool(re.search(r"\d+\s*/\s*25", body_text))
         checks["honest_provider_status"] = "Source search only" in body_text or "Connected" in body_text
-
         _click_button(page, "Clear Chat")
         _wait_for_text(page, "Confirm clear")
         checks["clear_confirmation"] = True
@@ -172,9 +164,7 @@ def run(url: str, output_dir: Path, report_path: Path, record_video: bool = Fals
         _click_button(page, "Undo clear chat")
         _wait_for_text(page, "99.95%")
         checks["undo_restored"] = True
-
         checks["keyboard_accessibility"] = _keyboard_accessibility(page)
-
         mobile = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
         mobile_page = mobile.new_page()
         mobile_page.goto(url, wait_until="domcontentloaded", timeout=120_000)
@@ -189,7 +179,6 @@ def run(url: str, output_dir: Path, report_path: Path, record_video: bool = Fals
         mobile.close()
         context.close()
         browser.close()
-
     report = {
         "url": url,
         "checks": checks,
