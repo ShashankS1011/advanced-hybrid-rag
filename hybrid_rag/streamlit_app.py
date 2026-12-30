@@ -213,11 +213,8 @@ def main() -> None:
             "message": "Written answers are not set up. Source search is on.",
         }
     )
-    if (
-        st.session_state.get("generation_unavailable_fingerprint")
-        == credential_fingerprint(
+    if st.session_state.get("generation_unavailable_fingerprint") == credential_fingerprint(
         active_key or settings.LLM_API_KEY or settings.LLM_BASE_URL
-    )
     ):
         provider_health = {
             "status": "unavailable",
@@ -986,8 +983,8 @@ def main() -> None:
                                         logger.warning("LLM stream failed, falling back to retrieval-only: %s", llm_exc)
                                         credential = active_key or settings.LLM_API_KEY or settings.LLM_BASE_URL
                                         st.session_state["generation_unavailable_fingerprint"] = credential_fingerprint(
-            credential
-        )
+                                            credential
+                                        )
                                         _cached_provider_health.clear()
                                         full_answer = format_retrieval_only_answer(
                                             user_query,

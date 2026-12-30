@@ -157,16 +157,12 @@ class _MarkupRedactor(HTMLParser):
                 return index + 1
         return len(text)
 
-    def handle_starttag(
-        self, tag: str, attrs: list[tuple[str, str | None]]
-    ) -> None:
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in self._REDACTED_TAGS and self._open_tag is None:
             self._open_tag = tag
             self._open_start = self._offset()
 
-    def handle_startendtag(
-        self, tag: str, attrs: list[tuple[str, str | None]]
-    ) -> None:
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         # Script and style are not void elements, so a self closing form
         # still opens an element whose content runs to its closing tag.
         self.handle_starttag(tag, attrs)
@@ -187,9 +183,7 @@ class _MarkupRedactor(HTMLParser):
             # Browsers accept attributes on a closing tag, as in a closing
             # script tag followed by a stray word, so look for that form
             # as well as the plain form the parser looks for by default.
-            self.interesting = re.compile(
-                r"</\s*%s(?:\s[^>]*)?>" % elem, re.IGNORECASE
-            )
+            self.interesting = re.compile(r"</\s*%s(?:\s[^>]*)?>" % elem, re.IGNORECASE)
 
     def parse_endtag(self, i: int) -> int:
         # The parser only recognizes plain closing tags. Script and style
