@@ -47,7 +47,7 @@ CUSTOM_CSS = """
     }
     .brand-subtitle {
         font-size: 0.78rem;
-        color: #94A3B8;
+        color: #A8B3C7;
         margin: 0.2rem 0 0 0;
     }
 
@@ -94,7 +94,7 @@ CUSTOM_CSS = """
     .dot-offline { background-color: #EF4444; }
     .meta-line {
         font-size: 0.76rem;
-        color: #94A3B8;
+        color: #A8B3C7;
         margin: 0.2rem 0 0 0;
         font-family: 'JetBrains Mono', monospace;
     }
@@ -109,7 +109,7 @@ CUSTOM_CSS = """
     }
     .hero-sub {
         font-size: 0.95rem;
-        color: #94A3B8;
+        color: #A8B3C7;
         margin: 0 0 0.85rem 0;
         line-height: 1.5;
     }
@@ -140,6 +140,36 @@ CUSTOM_CSS = """
         .kpi-grid {
             grid-template-columns: repeat(2, minmax(0, 1fr));
         }
+        .hero-title { font-size: 1.55rem; }
+        .block-container { padding-left: 1rem; padding-right: 1rem; }
+    }
+    @media (max-width: 540px) {
+        .kpi-grid { grid-template-columns: 1fr; }
+        .hero-title { font-size: 1.35rem; }
+        div[data-testid="stChatMessage"] { padding: 0.75rem; }
+    }
+    button, [role="button"], input, textarea, select { min-height: 2.5rem; }
+    button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible {
+        outline: 3px solid #A5B4FC !important;
+        outline-offset: 2px;
+    }
+    .score-track {
+        height: 0.42rem;
+        background: rgba(148, 163, 184, 0.18);
+        border-radius: 999px;
+        overflow: hidden;
+        margin: 0.35rem 0 0.55rem 0;
+    }
+    .score-fill {
+        height: 100%;
+        background: linear-gradient(90deg, #6366F1, #22C55E);
+        border-radius: 999px;
+    }
+    .evidence-note {
+        color: #A8B3C7;
+        font-size: 0.8rem;
+        line-height: 1.45;
+        margin: 0.25rem 0 0.75rem 0;
     }
     .kpi-card {
         background: linear-gradient(180deg, rgba(30, 41, 59, 0.72) 0%, rgba(17, 24, 39, 0.82) 100%);
@@ -151,7 +181,7 @@ CUSTOM_CSS = """
         font-size: 0.72rem;
         text-transform: uppercase;
         letter-spacing: 0.06em;
-        color: #94A3B8;
+        color: #A8B3C7;
         font-weight: 600;
         margin-bottom: 0.3rem;
     }
@@ -164,7 +194,7 @@ CUSTOM_CSS = """
     }
     .kpi-hint {
         font-size: 0.73rem;
-        color: #64748B;
+        color: #9AA8BE;
         margin-top: 0.25rem;
         font-family: 'JetBrains Mono', monospace;
     }
@@ -185,7 +215,7 @@ CUSTOM_CSS = """
     }
     .welcome-desc {
         font-size: 0.86rem;
-        color: #94A3B8;
+        color: #A8B3C7;
         margin: 0;
         line-height: 1.5;
     }
@@ -201,7 +231,7 @@ CUSTOM_CSS = """
     .tel-chip {
         font-size: 0.72rem;
         font-family: 'JetBrains Mono', monospace;
-        color: #94A3B8;
+        color: #A8B3C7;
         background: rgba(15, 23, 42, 0.7);
         border: 1px solid rgba(148, 163, 184, 0.16);
         border-radius: 6px;
@@ -291,11 +321,21 @@ def build_telemetry_html(telemetry: dict[str, Any]) -> str:
     mode = str(telemetry.get("mode", "Adaptive"))
     sub_q = int(telemetry.get("sub_queries", 1) or 1)
     cit_status = telemetry.get("citation_status", "")
+    evidence_coverage = telemetry.get("evidence_coverage")
+    coverage_html = (
+        f'<span class="tel-chip">Evidence coverage {float(evidence_coverage):.0%}</span>'
+        if isinstance(evidence_coverage, (int, float))
+        else ""
+    )
     cited_pages = telemetry.get("cited_pages", [])
 
     if cit_status == "verified" and cited_pages:
         pages_tag = ", ".join(f"P{p}" for p in cited_pages)
         cit_html = f'<span class="tel-chip tel-chip-accent">Citations: Verified ({html.escape(pages_tag)})</span>'
+    elif cit_status == "insufficient":
+        cit_html = '<span class="tel-chip">Evidence: Insufficient</span>'
+    elif cit_status == "weak":
+        cit_html = '<span class="tel-chip">Citations: Weak match</span>'
     elif cit_status == "unverified":
         cit_html = '<span class="tel-chip">Citations: Unverified</span>'
     elif cit_status == "uncited":
@@ -311,6 +351,7 @@ def build_telemetry_html(telemetry: dict[str, Any]) -> str:
         f'<span class="tel-chip">Evidence Chunks: {chunks_count}</span>'
         f'<span class="tel-chip">{html.escape(mode)} ({dense_w:.1f} Dense / {sparse_w:.1f} Sparse)</span>'
         f'<span class="tel-chip">Sub-queries: {sub_q}</span>'
+        f"{coverage_html}"
         f"{cit_html}"
         "</div>"
     )
@@ -334,12 +375,19 @@ def build_chunk_card_html(
         safe_quote = html.escape(str(matched_quotes[0]))
         quote_html = f'<div class="chunk-span"><strong>Matched Span:</strong> &ldquo;{safe_quote}&rdquo;</div>'
 
+    try:
+        score_value = max(0.0, min(1.0, float(src.get("score"))))
+    except (TypeError, ValueError):
+        score_value = 0.0
+    score_width = round(score_value * 100)
     return (
         '<div class="chunk-card">'
         '<div class="chunk-header">'
-        f"<span>Chunk #{idx} | {fname} | Page {page}</span>"
-        f'<span class="chunk-score">Score: {score}</span>'
+        f"<span>Evidence {idx} · {fname} · Page {page}</span>"
+        f'<span class="chunk-score">Relevance {score}</span>'
         "</div>"
+        f'<div class="score-track" role="img" aria-label="Relevance {score_width} percent">'
+        f'<div class="score-fill" style="width:{score_width}%"></div></div>'
         f'<div class="chunk-body">{safe_excerpt}</div>'
         f"{quote_html}"
         "</div>"
@@ -353,15 +401,31 @@ def render_telemetry_chips(telemetry: dict[str, Any]) -> None:
 def render_chunk_cards(sources: list[dict[str, Any]], evidence_spans: list[dict[str, Any]] | None = None) -> None:
     if not sources:
         return
-    quotes_by_key: dict[tuple[str, str], list[str]] = {}
+    quotes_by_index: dict[int, list[str]] = {}
+    fallback_quotes: dict[tuple[str, str], list[str]] = {}
     for span in evidence_spans or []:
-        key = (str(span.get("file", "")), str(span.get("page", "")))
         quote = str(span.get("quote", "")).strip()
-        if quote:
-            quotes_by_key.setdefault(key, []).append(quote)
+        if not quote:
+            continue
+        source_index = span.get("source_index")
+        if isinstance(source_index, int):
+            quotes_by_index.setdefault(source_index, []).append(quote)
+        else:
+            key = (str(span.get("file", "")), str(span.get("page", "")))
+            fallback_quotes.setdefault(key, []).append(quote)
 
-    with st.expander(f"Source Evidence & FlashRank Scores ({len(sources)} chunks)"):
+    with st.expander(f"Source Evidence and Relevance Scores ({len(sources)} chunks)"):
+        st.markdown(
+            '<p class="evidence-note">Scores show relative retrieval strength. '
+            "Matched spans show the exact passage used for citation checking.</p>",
+            unsafe_allow_html=True,
+        )
+        used_fallback: set[tuple[str, str]] = set()
         for idx, src in enumerate(sources, 1):
-            key = (str(src.get("file", "")), str(src.get("page", "")))
-            matched_quotes = quotes_by_key.get(key)
+            matched_quotes = quotes_by_index.get(idx - 1)
+            if not matched_quotes:
+                key = (str(src.get("file", "")), str(src.get("page", "")))
+                if key not in used_fallback and fallback_quotes.get(key):
+                    matched_quotes = fallback_quotes[key]
+                    used_fallback.add(key)
             st.markdown(build_chunk_card_html(idx, src, matched_quotes=matched_quotes), unsafe_allow_html=True)

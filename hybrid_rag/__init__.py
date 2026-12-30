@@ -5,7 +5,7 @@ from __future__ import annotations
 from importlib import import_module
 from typing import Any
 
-__version__ = "1.4.4"
+__version__ = "1.5.0"
 
 _EXPORTS: dict[str, tuple[str, str]] = {
     "RAGPipeline": ("src.pipeline", "RAGPipeline"),
