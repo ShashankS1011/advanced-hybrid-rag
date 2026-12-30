@@ -98,7 +98,7 @@ def sanitize_upload_filename(raw_filename: str, allowed_extensions: set[str] | N
     if ext_lower not in allowed:
         supported_list = ", ".join(sorted(allowed))
         raise ValueError(f"Unsupported file format: {ext_lower or '(no extension)'}. "
-            f"Supported formats: {supported_list}."")
+            f"Supported formats: {supported_list}.")
     clean_stem = stem.strip(" .")
     if not clean_stem:
         raise ValueError("Invalid filename: file stem cannot be empty.")
