@@ -193,20 +193,21 @@ class _MarkupRedactor(HTMLParser):
         tag = parts[0].rstrip("/>").lower() if parts else ""
         if tag not in self._REDACTED_TAGS:
             return super().parse_endtag(i)
-        self.handle_endtag(tag)
+        self.handle_endtag(tag, i)
         if self.cdata_elem == tag:
             self.set_cdata_mode("")
         return end
 
-    def handle_endtag(self, tag: str) -> None:
+    def handle_endtag(self, tag: str, offset: int | None = None) -> None:
         if tag not in self._REDACTED_TAGS:
             return
-        end = self._tag_end(self._offset())
+        start = self._offset() if offset is None else offset
+        end = self._tag_end(start)
         if self._open_tag == tag:
             self._spans.append((self._open_start, end, tag))
             self._open_tag = None
         elif self._open_tag is None:
-            self._spans.append((self._offset(), end, tag))
+            self._spans.append((start, end, tag))
 
     def redact(self) -> str:
         self.feed(self._text)
