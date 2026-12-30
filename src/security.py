@@ -171,8 +171,12 @@ class _MarkupRedactor(HTMLParser):
         # still opens an element whose content runs to its closing tag.
         self.handle_starttag(tag, attrs)
 
-    def set_cdata_mode(self, elem: str) -> None:
-        super().set_cdata_mode(elem)
+    def set_cdata_mode(self, elem: str, escapable: bool = False) -> None:
+        try:
+            super().set_cdata_mode(elem, escapable)  # type: ignore[call-arg]
+        except TypeError:
+            # Python 3.11 does not accept the escapable argument.
+            super().set_cdata_mode(elem)  # type: ignore[call-arg]
         if elem:
             # Browsers accept attributes on a closing tag, as in a closing
             # script tag followed by a stray word, so look for that form
