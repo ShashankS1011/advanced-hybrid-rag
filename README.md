@@ -9,6 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Contributors](https://img.shields.io/github/contributors/ShashankS1011/advanced-hybrid-rag?color=10b981)](https://github.com/ShashankS1011/advanced-hybrid-rag/graphs/contributors)
 [![Good First Issues](https://img.shields.io/github/issues/ShashankS1011/advanced-hybrid-rag/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/ShashankS1011/advanced-hybrid-rag/issues?q=is%3Aopen+label%3A%22good+first+issue%22)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://shashanks1011-advanced-hybrid-rag-app-sofcpx.streamlit.app/)
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ShashankS1011/advanced-hybrid-rag/blob/main/notebooks/benchmark_colab.ipynb)
 
 An open-source, production-grade retrieval-augmented generation (RAG) engine built for explainable, page-cited question answering over complex documents (`.pdf`, `.txt`, `.md`, `.html`, `.htm`, `.json`, `.jsonl`, `.csv`, `.tsv`, `.docx`, `.xlsx`).
@@ -19,10 +20,11 @@ It combines **table-aware PyMuPDF ingestion**, **SHA-256 isolated hybrid retriev
 
 ---
 
-## Self-Hosted & One-Click Cloud Deploy
+## Live Demo & One-Click Cloud Deploy
 
-Run the engine locally via Streamlit, FastAPI, or Docker Compose, or deploy your own private copy on Streamlit Community Cloud using your own `GROQ_API_KEY`:
+Try the live hosted UI or deploy your own private copy on Streamlit Community Cloud, Google Colab, or Docker Compose (even with no API key, **Retrieval-Only** mode works out of the box):
 
+[![Live Streamlit App](https://img.shields.io/badge/Open%20Live%20App-Streamlit%20Cloud-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white)](https://shashanks1011-advanced-hybrid-rag-app-sofcpx.streamlit.app/)
 [![Deploy to Streamlit Cloud](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://share.streamlit.io/deploy?repository=ShashankS1011/advanced-hybrid-rag&branch=main&mainModule=app.py)
 [![Launch Live App & Ollama in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ShashankS1011/advanced-hybrid-rag/blob/main/notebooks/live_app_colab.ipynb)
 
