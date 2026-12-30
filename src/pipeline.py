@@ -214,30 +214,209 @@ def decompose_query(query: str) -> list[str]:
     return [clean]
 
 
-def _find_best_evidence_span(claim_text: str, page_sources: Sequence[tuple[str, str]]) -> dict[str, object] | None:
-    """Matches a cited claim sentence to the highest-overlap source sentence for provenance UI highlighting."""
-    claim_tokens = {tok for tok in re.findall(r"[a-z0-9]+", claim_text.lower()) if len(tok) >= 3}
-    if not claim_tokens:
+_EVIDENCE_STOPWORDS = frozenset(
+    {
+        "a",
+        "about",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "by",
+        "did",
+        "do",
+        "does",
+        "for",
+        "from",
+        "how",
+        "identified",
+        "in",
+        "is",
+        "it",
+        "me",
+        "of",
+        "on",
+        "or",
+        "please",
+        "primary",
+        "recorded",
+        "show",
+        "tell",
+        "that",
+        "the",
+        "this",
+        "to",
+        "total",
+        "versus",
+        "was",
+        "were",
+        "what",
+        "when",
+        "where",
+        "which",
+        "who",
+        "why",
+        "with",
+    }
+)
+
+
+def _stem_evidence_token(token: str) -> str:
+    if len(token) > 4 and token.endswith("ies"):
+        return token[:-3] + "y"
+    if len(token) > 4 and token.endswith("es"):
+        return token[:-2]
+    if len(token) > 3 and token.endswith("s") and not token.endswith("ss"):
+        return token[:-1]
+    return token
+
+
+def _evidence_terms(text: str) -> set[str]:
+    terms: set[str] = set()
+    for raw in re.findall(r"[a-z0-9]+(?:\.[0-9]+)?", (text or "").lower()):
+        if raw in _EVIDENCE_STOPWORDS or (len(raw) < 3 and not any(ch.isdigit() for ch in raw)):
+            continue
+        terms.add(_stem_evidence_token(raw))
+    return terms
+
+
+def _evidence_numbers(text: str) -> set[str]:
+    return {
+        value.rstrip("0").rstrip(".") if "." in value else value for value in re.findall(r"\d+(?:\.\d+)?", text or "")
+    }
+
+
+def _clean_evidence_segment(segment: str) -> str:
+    clean = re.sub(r"\s+", " ", segment or "").strip(" \t\r\n|")
+    clean = re.sub(r"\s*\|\s*", " · ", clean)
+    clean = re.sub(r"(?:\s*·\s*){2,}", " · ", clean)
+    return clean.strip(" ·")
+
+
+def _evidence_segments(text: str) -> list[str]:
+    segments: list[str] = []
+    for line in re.split(r"\n+", text or ""):
+        line = line.strip()
+        if not line:
+            continue
+        parts = [part.strip() for part in re.split(r"(?<=[.!?])\s+", line) if part.strip()]
+        segments.extend(parts or [line])
+    cleaned = [_clean_evidence_segment(segment) for segment in segments]
+    cleaned = [segment for segment in cleaned if len(segment) >= 8 and len(re.findall(r"[A-Za-z0-9]", segment)) >= 3]
+    # Table headers and value rows are separate lines. Adjacent pairs let the
+    # metric label, period, and value compete as one supporting passage.
+    pairs = [f"{left} · {right}" for left, right in zip(cleaned, cleaned[1:]) if len(left) + len(right) <= 520]
+    return cleaned + pairs
+
+
+def _best_evidence_segment(query: str, text: str) -> tuple[str, float]:
+    query_terms = _evidence_terms(query)
+    query_numbers = _evidence_numbers(query)
+    candidates = _evidence_segments(text)
+    if not candidates:
+        compact = _clean_evidence_segment(text)
+        return compact[:380], 0.0
+    best_segment = candidates[0]
+    best_score = -1.0
+    for segment in candidates:
+        segment_terms = _evidence_terms(segment)
+        coverage = len(query_terms & segment_terms) / len(query_terms) if query_terms else 0.0
+        number_bonus = 0.0
+        if query_numbers:
+            number_bonus = 0.15 * (len(query_numbers & _evidence_numbers(segment)) / len(query_numbers))
+        value_bonus = 0.05 if re.search(r"[$€£¥]\s?\d|\d+(?:\.\d+)?\s?%", segment) else 0.0
+        metadata_penalty = 0.0
+        lowered = segment.lower()
+        if re.search(r"\b(author|prepared by|date|version|page \d+)\b", lowered) and not re.search(
+            r"\b(author|date|version)\b", (query or "").lower()
+        ):
+            metadata_penalty = 0.35
+        length_penalty = min(0.12, max(0, len(segment) - 260) / 3000)
+        score = coverage + number_bonus + value_bonus - metadata_penalty - length_penalty
+        if score > best_score:
+            best_score = score
+            best_segment = segment
+    return best_segment[:420].rstrip(), max(0.0, best_score)
+
+
+def assess_evidence_support(user_query: str, retrieved_docs: Sequence[object]) -> dict[str, object]:
+    """Estimates whether retrieved passages actually answer the question.
+
+    Retrieval always returns nearest neighbours, even for questions the document
+    cannot answer. Term coverage prevents those neighbours being presented as
+    verified evidence merely because a page citation exists.
+    """
+    query_terms = _evidence_terms(user_query)
+    if not retrieved_docs:
+        return {"supported": False, "coverage": 0.0, "best_score": 0.0, "reason": "no_evidence"}
+    combined_terms: set[str] = set()
+    scores: list[float] = []
+    for doc in retrieved_docs:
+        if isinstance(doc, dict):
+            text = str(doc.get("text") or "")
+            score = doc.get("score")
+        else:
+            text = str(getattr(doc, "page_content", "") or "")
+            score = getattr(doc, "relevance_score", None)
+            if score is None and isinstance(getattr(doc, "metadata", None), dict):
+                score = doc.metadata.get("relevance_score")
+        combined_terms.update(_evidence_terms(text))
+        if isinstance(score, (int, float)):
+            scores.append(float(score))
+    coverage = len(query_terms & combined_terms) / len(query_terms) if query_terms else 0.0
+    best_score = max(scores) if scores else 0.0
+    if not query_terms:
+        supported = bool(retrieved_docs)
+        reason = "generic_query"
+    elif coverage == 0.0:
+        supported = False
+        reason = "no_query_terms_in_evidence"
+    elif coverage < 0.34 and best_score < 0.72:
+        supported = False
+        reason = "weak_evidence"
+    else:
+        supported = True
+        reason = "supported"
+    return {
+        "supported": supported,
+        "coverage": round(coverage, 4),
+        "best_score": round(best_score, 4),
+        "reason": reason,
+    }
+
+
+def _find_best_evidence_span(
+    claim_text: str, page_sources: Sequence[tuple[str, str] | tuple[str, str, int]]
+) -> dict[str, object] | None:
+    """Matches a cited claim to the source segment that best supports it."""
+    claim_terms = _evidence_terms(claim_text)
+    if not claim_terms:
         return None
     best_score = 0.0
     best_file = "Document"
     best_quote = ""
-    for src_file, text in page_sources:
-        candidates = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text or "") if len(s.strip()) >= 8]
-        if not candidates and (text or "").strip():
-            candidates = [(text or "").strip()[:240]]
-        for cand in candidates:
-            cand_tokens = {tok for tok in re.findall(r"[a-z0-9]+", cand.lower()) if len(tok) >= 3}
-            if not cand_tokens:
-                continue
-            score = len(claim_tokens.intersection(cand_tokens)) / len(claim_tokens)
-            if score > best_score:
-                best_score = score
-                best_file = src_file
-                best_quote = cand[:260]
-    if not best_quote:
+    best_source_index: int | None = None
+    for entry in page_sources:
+        src_file, text = entry[0], entry[1]
+        source_index = entry[2] if len(entry) > 2 else None
+        quote, score = _best_evidence_segment(claim_text, text)
+        if quote and score > best_score:
+            best_score = score
+            best_file = src_file
+            best_quote = quote[:320]
+            best_source_index = source_index
+    if not best_quote or best_score <= 0.0:
         return None
-    return {"file": best_file, "quote": best_quote, "overlap_score": round(best_score, 4)}
+    result: dict[str, object] = {
+        "file": best_file,
+        "quote": best_quote,
+        "overlap_score": round(min(1.0, best_score), 4),
+    }
+    if best_source_index is not None:
+        result["source_index"] = best_source_index
+    return result
 
 
 def verify_answer_citations(answer: str, sources: Sequence[object]) -> dict[str, object]:
@@ -249,8 +428,8 @@ def verify_answer_citations(answer: str, sources: Sequence[object]) -> dict[str,
             cited_pages.append(page_num)
 
     available_pages: set[int] = set()
-    sources_by_page: dict[int, list[tuple[str, str]]] = {}
-    for src in sources or []:
+    sources_by_page: dict[int, list[tuple[str, str, int]]] = {}
+    for source_index, src in enumerate(sources or []):
         page_val = None
         src_file = "Document"
         src_text = ""
@@ -270,12 +449,13 @@ def verify_answer_citations(answer: str, sources: Sequence[object]) -> dict[str,
             resolved_page = int(page_val)
         if resolved_page is not None:
             available_pages.add(resolved_page)
-            sources_by_page.setdefault(resolved_page, []).append((src_file, src_text))
+            sources_by_page.setdefault(resolved_page, []).append((src_file, src_text, source_index))
 
     valid_pages = [p for p in cited_pages if p in available_pages]
     unverified_pages = [p for p in cited_pages if p not in available_pages]
 
     evidence_spans: list[dict[str, object]] = []
+    seen_spans: set[tuple[object, object, object]] = set()
     for sent in [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", answer or "") if s.strip()]:
         sent_pages = [int(p) for p in re.findall(r"\[Page\s+(\d+)", sent, re.IGNORECASE)]
         if not sent_pages:
@@ -287,13 +467,36 @@ def verify_answer_citations(answer: str, sources: Sequence[object]) -> dict[str,
                 continue
             matched = _find_best_evidence_span(clean_claim, page_entries)
             if matched:
-                evidence_spans.append({"page": pg, "claim": clean_claim, **matched})
+                span_key = (pg, matched.get("source_index"), matched.get("quote"))
+                if span_key not in seen_spans:
+                    seen_spans.add(span_key)
+                    evidence_spans.append({"page": pg, "claim": clean_claim, **matched})
 
-    if not cited_pages:
+    lowered_answer = (answer or "").lower()
+    abstained = any(
+        phrase in lowered_answer
+        for phrase in (
+            "could not find",
+            "couldn't find",
+            "cannot find sufficient information",
+            "not enough evidence",
+            "insufficient evidence",
+        )
+    )
+    strongest_overlap = max((float(span.get("overlap_score", 0.0) or 0.0) for span in evidence_spans), default=0.0)
+    if abstained:
+        status = "insufficient"
+        grounded = False
+    elif not cited_pages:
         status = "uncited"
         grounded = False
     elif unverified_pages:
         status = "unverified"
+        grounded = False
+    elif any(text.strip() for page in valid_pages for _file, text, _index in sources_by_page.get(page, [])) and (
+        not evidence_spans or strongest_overlap < 0.18
+    ):
+        status = "weak"
         grounded = False
     else:
         status = "verified"
@@ -330,27 +533,56 @@ def format_retrieval_only_answer(
     notice: str | None = None,
     max_excerpt_chars: int = 380,
 ) -> str:
-    """Builds a deterministic page-cited evidence summary when running without an LLM."""
+    """Builds a deterministic evidence summary when running without an LLM.
+
+    Weak nearest neighbours are labelled as insufficient evidence instead of
+    being dressed up as a verified answer.
+    """
     if not retrieved_docs:
         return "I couldn't find relevant information in the supplied document."
 
-    header = notice.strip() if notice else "Retrieval-Only Mode (no LLM call): top-ranked evidence passages:"
-    lines = [f"**{header}**\n"]
+    support = assess_evidence_support(user_query, retrieved_docs)
+    prepared: list[tuple[int, str, float | None, str, float]] = []
     for doc in retrieved_docs:
-        meta = getattr(doc, "metadata", None) or {}
-        if not isinstance(meta, dict):
+        if isinstance(doc, dict):
             meta = {}
-        page = int(meta.get("page_number", 1) or 1)
-        source_file = os.path.basename(str(meta.get("source_file", "Document") or "Document"))
-        raw_text = sanitize_retrieved_context(str(getattr(doc, "page_content", "") or ""))
-        compact = re.sub(r"\s+", " ", raw_text).strip()
-        if len(compact) > max_excerpt_chars:
-            compact = compact[:max_excerpt_chars].rstrip() + "..."
-        score = getattr(doc, "relevance_score", None)
-        if score is None:
-            score = meta.get("relevance_score")
-        score_tag = f" | Relevance `{score:.3f}`" if isinstance(score, (int, float)) else ""
-        lines.append(f"- [Page {page}] (`{source_file}`{score_tag}): {compact}")
+            page = int(doc.get("page", 1) or 1)
+            source_file = os.path.basename(str(doc.get("file", "Document") or "Document"))
+            raw_text = str(doc.get("text") or "")
+            score = doc.get("score")
+        else:
+            meta = getattr(doc, "metadata", None) or {}
+            if not isinstance(meta, dict):
+                meta = {}
+            page = int(meta.get("page_number", 1) or 1)
+            source_file = os.path.basename(str(meta.get("source_file", "Document") or "Document"))
+            raw_text = str(getattr(doc, "page_content", "") or "")
+            score = getattr(doc, "relevance_score", None)
+            if score is None:
+                score = meta.get("relevance_score")
+        safe_text = sanitize_retrieved_context(raw_text)
+        excerpt, segment_score = _best_evidence_segment(user_query, safe_text)
+        if len(excerpt) > max_excerpt_chars:
+            excerpt = excerpt[:max_excerpt_chars].rstrip() + "..."
+        numeric_score = float(score) if isinstance(score, (int, float)) else None
+        prepared.append((page, source_file, numeric_score, excerpt, segment_score))
+
+    if not support["supported"]:
+        lines = [
+            "**I could not find enough evidence in the document to answer that question.**",
+            "",
+            "The nearest passages are shown below for inspection. They do not verify an answer.",
+        ]
+        for page, source_file, score, excerpt, _segment_score in prepared[:3]:
+            score_tag = f" · relevance {score:.3f}" if score is not None else ""
+            lines.append(f"- Nearest passage from `{source_file}`, page {page}{score_tag}: {excerpt}")
+        return "\n".join(lines)
+
+    header = notice.strip() if notice else "Evidence found in the document:"
+    lines = [f"**{header}**", ""]
+    for page, source_file, score, excerpt, _segment_score in prepared:
+        score_tag = f" · relevance {score:.3f}" if score is not None else ""
+        lines.append(f"- [Page {page}] (`{source_file}`{score_tag}): {excerpt}")
     return "\n".join(lines)
 
 
@@ -780,6 +1012,9 @@ class RAGPipeline:
             yield "I couldn't find relevant information in the supplied document."
             logger.warning("No documents were available for generation for query: %s", user_query)
             return
+        if not assess_evidence_support(user_query, retrieved_docs)["supported"]:
+            yield format_retrieval_only_answer(user_query, retrieved_docs)
+            return
 
         formatted_context = self._format_docs(retrieved_docs)
         llm = self._get_active_llm()
@@ -864,12 +1099,19 @@ class RAGPipeline:
                 }
             )
 
-        if effective_retrieval_only:
-            notice = (
-                "Retrieval-Only Mode (no LLM call): top-ranked evidence passages:"
-                if retrieval_only
-                else "Zero-Key Retrieval-Only Mode (no LLM key configured): top-ranked evidence passages:"
-            )
+        support = assess_evidence_support(user_query, retrieved_docs)
+        if not support["supported"]:
+            res = {
+                "answer": format_retrieval_only_answer(user_query, retrieved_docs),
+                "sources": sources,
+                "retrieved_chunks": retrieved_docs,
+                "query": user_query,
+                "cached": False,
+                "mode": "insufficient_evidence",
+                "evidence_support": support,
+            }
+        elif effective_retrieval_only:
+            notice = "Evidence found in the document:"
             res = {
                 "answer": format_retrieval_only_answer(user_query, retrieved_docs, notice=notice),
                 "sources": sources,
@@ -998,6 +1240,21 @@ class RAGPipeline:
             api_key = target.get("api_key")
 
             t_start = perf_counter()
+            support = assess_evidence_support(user_query, retrieved_docs)
+            if retrieved_docs and not support["supported"]:
+                answer_text = format_retrieval_only_answer(user_query, retrieved_docs)
+                comparisons.append(
+                    {
+                        "label": label,
+                        "provider": provider,
+                        "model": str(model_name),
+                        "answer": answer_text,
+                        "latency_ms": round((perf_counter() - t_start) * 1000, 2),
+                        "citation_verification": verify_answer_citations(answer_text, sources),
+                        "error": None,
+                    }
+                )
+                continue
             if not retrieved_docs:
                 answer_text = "I couldn't find relevant information in the supplied document."
                 comparisons.append(

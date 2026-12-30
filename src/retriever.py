@@ -193,11 +193,28 @@ class HybridFlashrankRetriever(BaseRetriever):
         scored: list[tuple[float, Document]] = []
         prior_weight = max(0.0, 1.0 - self.rerank_weight)
         threshold = float(self.similarity_threshold or 0.0)
+        query_terms = {
+            token
+            for token in BM25RetrieverAdapter._tokenize(query)
+            if len(token) >= 3
+            and token not in {"what", "were", "was", "the", "and", "for", "with", "from", "that", "this"}
+        }
         for doc in reranked:
             sig = doc.page_content.strip()[:160]
             ce_score = float(doc.metadata.get("relevance_score", getattr(doc, "relevance_score", 0.0)) or 0.0)
             prior = rank_priors.get(sig, 0.0)
-            blended = round((self.rerank_weight * ce_score) + (prior_weight * prior), 4)
+            doc_terms = set(BM25RetrieverAdapter._tokenize(doc.page_content))
+            lexical_coverage = len(query_terms & doc_terms) / len(query_terms) if query_terms else 0.0
+            # Split the non-reranker share between ensemble rank and direct
+            # query coverage. This stops a title or author chunk outranking
+            # the table row that contains the requested metric.
+            blended = round(
+                (self.rerank_weight * ce_score)
+                + (prior_weight * 0.5 * prior)
+                + (prior_weight * 0.5 * lexical_coverage),
+                4,
+            )
+            doc.metadata["lexical_coverage"] = round(lexical_coverage, 4)
             if threshold > 0.0 and blended < threshold:
                 continue
             doc.metadata["cross_encoder_score"] = round(ce_score, 4)

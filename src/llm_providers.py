@@ -286,4 +286,67 @@ def build_chat_model(
     )
 
 
-__all__ = ["OpenAICompatibleChatModel", "build_chat_model"]
+__all__ = ["OpenAICompatibleChatModel", "build_chat_model", "check_provider_health"]
+
+
+def check_provider_health(timeout_seconds: float = 3.0) -> dict[str, object]:
+    """Checks whether the configured generation provider accepts its credentials.
+
+    A present key is not proof that generation works. The UI uses this result
+    before claiming a provider is connected. No credential value is returned.
+    """
+    provider = (settings.LLM_PROVIDER or "groq").strip().lower()
+    if not settings.is_provider_configured():
+        return {
+            "status": "not_configured",
+            "available": False,
+            "provider": provider,
+            "message": "No generation provider is configured.",
+        }
+
+    if provider == "groq":
+        url = "https://api.groq.com/openai/v1/models"
+        headers = {"Authorization": f"Bearer {settings.GROQ_API_KEY}"}
+    else:
+        base_url = (settings.LLM_BASE_URL or ("http://localhost:11434/v1" if provider == "ollama" else "")).rstrip("/")
+        if not base_url:
+            return {
+                "status": "not_configured",
+                "available": False,
+                "provider": provider,
+                "message": "No generation endpoint is configured.",
+            }
+        url = f"{base_url}/models"
+        api_key = settings.LLM_API_KEY or ("ollama" if provider == "ollama" else "")
+        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+
+    try:
+        with httpx.Client(timeout=max(0.5, float(timeout_seconds))) as client:
+            response = client.get(url, headers=headers)
+        if response.status_code == 200:
+            return {
+                "status": "available",
+                "available": True,
+                "provider": provider,
+                "message": "Generation provider is available.",
+            }
+        if response.status_code in {401, 403}:
+            return {
+                "status": "invalid_credentials",
+                "available": False,
+                "provider": provider,
+                "message": "Generation credentials were rejected. Retrieval Only mode is active.",
+            }
+        return {
+            "status": "unavailable",
+            "available": False,
+            "provider": provider,
+            "message": "Generation provider is temporarily unavailable. Retrieval Only mode is active.",
+        }
+    except Exception:
+        return {
+            "status": "unavailable",
+            "available": False,
+            "provider": provider,
+            "message": "Generation provider could not be reached. Retrieval Only mode is active.",
+        }

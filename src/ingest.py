@@ -6,7 +6,7 @@ import logging
 import os
 import re
 import zipfile
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -215,8 +215,33 @@ def compute_file_hash(file_path: str | os.PathLike[str]) -> str:
     return hasher.hexdigest()[:16]
 
 
-def render_pdf_page_png(file_path: str | os.PathLike[str], page_number: int, dpi: int = 150) -> bytes:
-    """Renders a 1-indexed PDF page to PNG bytes using PyMuPDF for visual citation inspection."""
+def _highlight_search_phrases(highlight_texts: Sequence[str] | None) -> list[str]:
+    phrases: list[str] = []
+    seen: set[str] = set()
+    for raw in highlight_texts or []:
+        clean = re.sub(r"\s+", " ", str(raw or "")).strip(" ·|")
+        clean = clean.replace(" · ", " ")
+        candidates = [clean]
+        words = clean.split()
+        if len(words) > 8:
+            candidates.extend(" ".join(words[idx : idx + 8]) for idx in range(0, len(words) - 7, 4))
+        candidates.extend(re.findall(r"[$€£¥]?\d[\d,]*(?:\.\d+)?\s?(?:%|[MBK])?", clean))
+        for candidate in candidates:
+            candidate = candidate.strip()
+            key = candidate.lower()
+            if len(candidate) >= 3 and key not in seen:
+                seen.add(key)
+                phrases.append(candidate)
+    return phrases[:24]
+
+
+def render_pdf_page_png_with_highlights(
+    file_path: str | os.PathLike[str],
+    page_number: int,
+    dpi: int = 150,
+    highlight_texts: Sequence[str] | None = None,
+) -> tuple[bytes, int]:
+    """Renders a PDF page and highlights exact evidence phrases when found."""
     import pymupdf as fitz
 
     resolved_path = os.path.normpath(str(file_path))
@@ -236,10 +261,42 @@ def render_pdf_page_png(file_path: str | os.PathLike[str], page_number: int, dpi
         if page_num > pdf.page_count:
             raise IngestionError(f"Page {page_num} out of bounds for '{path.name}' ({pdf.page_count} pages).")
         page = pdf[page_num - 1]
+        highlight_count = 0
+        drawn: set[tuple[int, int, int, int]] = set()
+        for phrase in _highlight_search_phrases(highlight_texts):
+            try:
+                rects = page.search_for(phrase)
+            except Exception:
+                rects = []
+            for rect in rects[:8]:
+                key = tuple(round(float(value)) for value in (rect.x0, rect.y0, rect.x1, rect.y1))
+                if key in drawn:
+                    continue
+                drawn.add(key)
+                shape = page.new_shape()
+                shape.draw_rect(rect)
+                shape.finish(color=(0.98, 0.75, 0.14), fill=(0.98, 0.75, 0.14), fill_opacity=0.28, width=1.4)
+                shape.commit()
+                highlight_count += 1
+            if highlight_count >= 12:
+                break
         pix = page.get_pixmap(dpi=clamped_dpi)
-        return pix.tobytes("png")
+        return pix.tobytes("png"), highlight_count
     finally:
         pdf.close()
+
+
+def render_pdf_page_png(
+    file_path: str | os.PathLike[str],
+    page_number: int,
+    dpi: int = 150,
+    highlight_texts: Sequence[str] | None = None,
+) -> bytes:
+    """Renders a 1-indexed PDF page to PNG bytes using PyMuPDF for visual citation inspection."""
+    png_bytes, _highlight_count = render_pdf_page_png_with_highlights(
+        file_path, page_number, dpi=dpi, highlight_texts=highlight_texts
+    )
+    return png_bytes
 
 
 def _format_json_record(record: Any) -> str:
