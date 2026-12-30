@@ -6,8 +6,10 @@ from langchain_core.documents import Document
 
 from src.evaluate import (
     EvaluationReport,
+    _grade_chunk,
     compute_citation_precision,
     compute_citation_score,
+    compute_ndcg,
     compute_token_overlap,
     evaluate_rag_pipeline,
     format_markdown_table,
@@ -26,6 +28,38 @@ def test_evaluate_empty_test_cases():
     assert report.total_samples == 0
     assert report.citation_accuracy == 0.0
     assert report.context_coverage == 0.0
+
+
+def test_evaluate_propagates_generation_error_instead_of_scoring_reference():
+    pipe = MagicMock()
+    pipe.retrieve_chunks.return_value = [Document(page_content="Unrelated.", metadata={"page_number": 1})]
+    pipe._format_docs.return_value = "[Page 1 - report.pdf]\nUnrelated."
+    pipe.stream_answer.side_effect = TimeoutError("generation timed out")
+
+    with pytest.raises(TimeoutError, match="generation timed out"):
+        evaluate_rag_pipeline(pipe, [{"question": "What was revenue?", "ground_truth": "Revenue was $12.5M."}])
+
+
+def test_single_suite_interrupted_stream_does_not_publish_partial_report(tmp_path, monkeypatch):
+    def interrupted():
+        yield "Partial answer"
+        raise TimeoutError("stream interrupted")
+
+    pipe = MagicMock()
+    pipe.retrieve_chunks.return_value = [Document(page_content="First answer.", metadata={"page_number": 1})]
+    pipe._format_docs.return_value = "[Page 1 - report.pdf]\nFirst answer."
+    pipe.stream_answer.side_effect = [iter(["First answer [Page 1]."]), interrupted()]
+    monkeypatch.setattr("src.pipeline.RAGPipeline", lambda pdf: pipe)
+    output = tmp_path / "report.json"
+    output.write_text("{}", encoding="utf-8")
+    markdown = tmp_path / "report.md"
+    monkeypatch.setattr("sys.argv", ["src.evaluate", "--output", str(output), "--markdown", str(markdown)])
+
+    with pytest.raises(TimeoutError, match="stream interrupted"):
+        eval_main()
+
+    assert output.read_text(encoding="utf-8") == "{}"
+    assert not markdown.exists()
 
 
 def test_evaluate_handles_missing_ragas_gracefully(monkeypatch):
@@ -251,6 +285,27 @@ def test_write_markdown_table_returns_the_path(tmp_path):
     assert written.read_text(encoding="utf-8").startswith("| Metric | Value |")
 
 
+@pytest.mark.parametrize("tag", ["[Page 10]", "[Page 10 - report.pdf]"])
+def test_citation_requires_an_exact_page_number(tag: str) -> None:
+    contexts = [f"{tag} Revenue grew."]
+    answer = "Revenue grew [Page 1]. Revenue grew [Page 10]."
+
+    assert compute_citation_score(answer, contexts) == 0.5
+    assert compute_citation_score(answer, contexts, per_page_check=True) == 0.5
+    missing = compute_citation_precision(answer, contexts)["mismatched_citations"]
+    assert [(item["page"], item["reason"]) for item in missing] == [(1, "page_not_in_context")]
+
+
+def test_citation_with_brackets_in_source_filename() -> None:
+    doc = Document(page_content="Revenue grew 12%.", metadata={"page_number": 10, "source_file": "report [draft].pdf"})
+    contexts = [object.__new__(RAGPipeline)._format_docs([doc])]
+
+    assert compute_citation_score("Revenue grew 12% [Page 10].", contexts) == 1.0
+    assert compute_citation_score("Revenue grew 12% [Page 10].", contexts, per_page_check=True) == 1.0
+    assert compute_citation_score("Revenue grew 99% [Page 10].", contexts, per_page_check=True) == 0.0
+    assert doc.metadata["source_file"] == "report [draft].pdf"
+
+
 def test_compute_citation_precision_detects_page_content_mismatch():
     contexts = [
         "[Page 1 - report.pdf]\nAcme Q4 revenue reached $12.5 Million.\n\n"
@@ -371,3 +426,66 @@ def test_corpus_flag_selects_single_public_corpus(tmp_path, monkeypatch):
     eval_main()
     assert seen == {"top_k": 4, "corpus": "rfc9110"}
     assert out_file.is_file()
+
+
+@pytest.mark.parametrize(
+    ("grades", "ideal_grades", "k", "expected"),
+    [
+        pytest.param([3, 2, 1], [1, 2, 3], 3, 1.0, id="perfect"),
+        pytest.param([1, 2, 3], [1, 2, 3], 3, 0.6806, id="reversed"),
+        pytest.param([], [3], 3, 0.0, id="empty"),
+        pytest.param([1, 2, 2], [1, 2, 2], 3, 0.8146, id="ties"),
+        pytest.param([0, 3], [3, 0], 2, 0.6309, id="unjudged-chunk-first"),
+        pytest.param([1], [3, 1], 2, 0.1310, id="best-chunk-missed"),
+        pytest.param([0, 0], [0, 0], 2, 0.0, id="nothing-relevant"),
+        pytest.param([0, 0, 3], [3, 0, 0], 2, 0.0, id="relevant-chunk-below-k"),
+    ],
+)
+def test_compute_ndcg_matches_hand_computed_values(grades, ideal_grades, k, expected):
+    assert compute_ndcg(grades, ideal_grades, k) == pytest.approx(expected, abs=1e-4)
+
+
+GRADED_ITEM = {
+    "question": "What was revenue?",
+    "relevance_judgments": [
+        {"terms": ["revenue"], "grade": 1},
+        {"terms": ["revenue", "$12.5"], "grade": 3},
+    ],
+}
+BINARY_ITEM = {"question": "What were costs?", "expected_terms": ["$7.2", "28.5%"], "expected_page": 1}
+
+
+@pytest.mark.parametrize(
+    ("item", "text", "page", "expected"),
+    [
+        pytest.param(GRADED_ITEM, "Revenue was $12.5M.", 1, 3, id="highest-grade-wins"),
+        pytest.param(GRADED_ITEM, "Revenue grew this year.", 1, 1, id="lower-grade"),
+        pytest.param(GRADED_ITEM, "Office opening hours.", 1, 0, id="unjudged"),
+        pytest.param(BINARY_ITEM, "Costs were $7.2M, or 28.5%.", 4, 1, id="binary-all-terms"),
+        pytest.param(BINARY_ITEM, "Costs were $7.2M.", 1, 1, id="binary-expected-page"),
+        pytest.param(BINARY_ITEM, "Costs were $7.2M.", 2, 0, id="binary-wrong-page"),
+    ],
+)
+def test_grade_chunk(item, text, page, expected):
+    doc = Document(page_content=text, metadata={"page_number": page})
+    assert _grade_chunk(doc, item) == expected
+
+
+def test_validate_dataset_keeps_relevance_judgments():
+    checked = validate_benchmark_dataset([GRADED_ITEM])
+    assert checked[0]["relevance_judgments"] == GRADED_ITEM["relevance_judgments"]
+
+
+@pytest.mark.parametrize(
+    "judgments",
+    [
+        pytest.param([], id="empty-list"),
+        pytest.param([{"terms": [], "grade": 1}], id="empty-terms"),
+        pytest.param([{"terms": ["x"], "grade": 4}], id="grade-too-high"),
+        pytest.param([{"terms": ["x"], "grade": True}], id="grade-not-integer"),
+        pytest.param([{"terms": ["x"]}], id="missing-grade"),
+    ],
+)
+def test_validate_dataset_rejects_bad_judgments(judgments):
+    with pytest.raises(ValueError, match="relevance_judgments"):
+        validate_benchmark_dataset([{"question": "Q?", "relevance_judgments": judgments}])

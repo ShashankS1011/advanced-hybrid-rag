@@ -15,7 +15,7 @@ An open-source, production-grade retrieval-augmented generation (RAG) engine bui
 
 It combines **table-aware PyMuPDF ingestion**, **SHA-256 isolated hybrid retrieval (BM25 + ChromaDB)**, **query-adaptive dynamic weighting**, **FlashRank cross-encoder reranking**, **multi-layered security guardrails**, and **Groq / Ollama streaming** via both a **Streamlit Web UI** and a **FastAPI REST / SSE API**.
 
-![Advanced Production Hybrid RAG Engine Overview and Benchmark](docs/assets/social-preview.png)
+![Advanced Production Hybrid RAG Engine banner highlighting page citations, SHA-256 isolated indexing, prompt guardrails, SSE and Prometheus telemetry, and public benchmark Recall@4 from 60.0% Dense-Only to 80.0% Adaptive Hybrid plus FlashRank](docs/assets/social-preview.png)
 
 ---
 
@@ -58,6 +58,82 @@ flowchart TD
     Prompt --> LLM[Groq Llama 3 Streaming LLM]
     LLM --> Response
 ```
+
+### Query Lifecycle
+
+```mermaid
+sequenceDiagram
+    participant Client as Client (UI / CLI / SDK)
+    participant API as FastAPI (/stream)
+    participant Pipeline as RAGPipeline
+    participant Retriever as Hybrid Retriever + FlashRank
+    participant LLM as Groq / Ollama / OpenAI-Compatible
+
+    Client->>API: POST /stream (question, chat_history, doc_id)
+    API->>API: verify_api_auth, enforce_rate_limit, QueryRequest security check
+    API->>Pipeline: get_cached_answer(question, chat_history)
+    alt Cache Hit (and no source_files filter)
+        Pipeline-->>API: cached answer + sources
+        API->>Pipeline: verify_answer_citations(answer, sources)
+        API-->>Client: SSE token + sources + citation_verification + [DONE]
+    else Cache Miss
+        API->>Pipeline: retrieve_chunks(question, chat_history, doc_filter)
+        Pipeline->>Pipeline: condense_query (if history) and decompose_query
+        Pipeline->>Retriever: apply_query_retrieval_settings + invoke (BM25 + ChromaDB)
+        Retriever-->>Pipeline: FlashRank reranked & score-filtered chunks
+        API->>Pipeline: astream_answer(question, retrieved_docs, chat_history)
+        Pipeline->>Pipeline: _format_docs + QA_SYSTEM_PROMPT
+        Pipeline->>LLM: stream prompt
+        loop Token Stream
+            LLM-->>Pipeline: token chunk
+            Pipeline-->>API: yield token
+            API-->>Client: SSE {"token": ...}
+        end
+        API->>Pipeline: store_cached_answer + verify_answer_citations
+        API-->>Client: SSE sources, retrieval_meta, citation_verification, [DONE]
+    end
+```
+
+A submitted query first passes API authentication, rate-limiting, and prompt-injection validation in `src/api.py`, then checks `RAGPipeline.get_cached_answer` for an instant semantic-cache hit. On a cache miss, `RAGPipeline.retrieve_chunks` condenses conversational history and decomposes compound questions before `src/retriever.py` runs adaptive-weight BM25 + ChromaDB retrieval, FlashRank cross-encoder reranking, and score-threshold filtering. Finally, `RAGPipeline.astream_answer` sanitizes and formats the retrieved chunks into `QA_SYSTEM_PROMPT`, streams tokens from the configured LLM provider over Server-Sent Events, caches the result, and appends `verify_answer_citations` provenance metadata before `[DONE]`.
+
+### Dense vs. sparse retrieval
+
+Hybrid search pairs **dense** (semantic) retrieval with **sparse** (lexical) retrieval so neither method's blind spots hide the right chunk:
+
+| Method | Project implementation | Matching style | Where it shines | Where it struggles |
+| --- | --- | --- | --- | --- |
+| **Dense retrieval** | `all-MiniLM-L6-v2` embeddings in ChromaDB | Cosine similarity over meaning | Synonyms, paraphrases, conceptual questions | Exact IDs (`15.4.9`), status codes (`308`), rare acronyms |
+| **Sparse retrieval** | `BM25Okapi` (`BM25RetrieverAdapter`) with compound-token indexing | Exact term, compound-token, and metric frequency | Section numbers (`13.2.2`), model names (`BART-large`), figures (`42.7%`) | Reworded questions with different vocabulary |
+| **Hybrid fusion** | Weighted RRF + FlashRank cross-encoder reranking | Combines both ranked lists (`0.7/0.3` conceptual, `0.3/0.7` identifier-heavy) and reranks top candidates | Balances conceptual recall with exact-token precision | Adds a small reranking latency step (~70 ms vs. ~16 ms) |
+
+### Reciprocal rank fusion example
+
+Suppose dense search ranks three chunks by meaning as **A, B, C**, while BM25 ranks them by keyword matches as **B, C, A**.
+Before FlashRank reranks the results, the [hybrid retriever](src/retriever.py#L595-L604) combines the lists using [weighted reciprocal rank fusion (RRF)](https://github.com/langchain-ai/langchain/blob/1aa17046de70a3f0fcae8b27c2c09b502368020a/libs/langchain/langchain_classic/retrievers/ensemble.py#L304-L352).
+
+Ranks start at 1. Each list contributes `weight / (60 + rank)` to a chunk's score. The constant 60 softens the gap between ranks. Here both weights are 0.5, though adaptive retrieval can change them for each query.
+
+| Chunk | Dense rank | BM25 rank | Dense contribution + BM25 contribution | RRF score (rounded) |
+| --- | ---: | ---: | --- | ---: |
+| A | 1 | 3 | 0.5/61 + 0.5/63 | 0.016133229 |
+| B | 2 | 1 | 0.5/62 + 0.5/61 | 0.016261237 |
+| C | 3 | 2 | 0.5/63 + 0.5/62 | 0.016001024 |
+
+The fused order is **B, A, C**. A and B each have a first-place finish, but B ranks second in the other list while A ranks third.
+
+### Diversity reranking (MMR)
+
+Several nearly identical chunks can fill every slot and crowd out other evidence. `MMR_DIVERSITY_WEIGHT` (0.0 to 1.0) turns on maximal marginal relevance: after reranking, chunks are picked one at a time by `(1 - weight) * relevance - weight * similarity`, where similarity is the largest word overlap (Jaccard index) with a chunk already picked.
+
+| Weight | Effect | When to use it |
+| --- | --- | --- |
+| `0.0` (default) | Ranks by relevance alone, as before | One document, or questions with a single exact answer |
+| `0.2` to `0.3` | A new passage replaces an exact repeat if it scores at most 0.25 to 0.43 lower | Workspaces with drafts, templates, or repeated sections |
+| `0.5` and above | A passage with no shared words always beats an exact repeat | Broad comparisons across sources |
+
+Lower the weight if weakly related chunks appear in the sources, or set `SCORE_THRESHOLD` to drop them first. Similarity compares words, so it does not detect paraphrases. For a compound question, each sub-question is diversified separately.
+
+Set the default in `.env` or with the Streamlit slider, or send `diversity_weight` with a single `/query`, `/stream`, or `/compare` request. The weight that was used is returned in `retrieval_meta.diversity_weight`. It stays at 0.0 if the reranking retriever is unavailable.
 
 ---
 
@@ -145,6 +221,7 @@ For slow local models, add `--timeout 120.5` to allow 120.5 seconds per LLM requ
   "retrieval_meta": {
     "dense_weight": 0.3,
     "sparse_weight": 0.7,
+    "diversity_weight": 0.0,
     "retrieval_ms": 18.4
   },
   "citation_verification": {
@@ -223,9 +300,28 @@ LLM_PROVIDER=ollama LLM_BASE_URL=http://ollama:11434/v1 docker compose --profile
 ```
 Exposes the Streamlit UI on port `8501` and FastAPI on port `8000`. Want **always-on \$0/month hosting (12 GB RAM)** with offline Ollama and HTTPS? Follow the [Oracle Cloud Always Free ARM64 Guide](docs/oracle_cloud_deploy.md).
 
+### Choosing Chunk Size and Overlap
+
+The chunker exposes `CHUNK_SIZE` (default `1000` characters) and `CHUNK_OVERLAP` (default `200` characters) in `.env` and `src/config.py` (enforcing `CHUNK_SIZE > 0` and `0 <= CHUNK_OVERLAP < CHUNK_SIZE`).
+
+- **Smaller chunks (`500`–`800`):** Sharpen pinpoint matching for exact facts, IDs, and short Q&A, because each embedding vector represents a single focused idea. Too small a value can split a procedure or argument across multiple chunks.
+- **Larger chunks (`1200`–`1800`):** Preserve multi-paragraph reasoning, narrative flow, and surrounding context. Too large a value dilutes embedding similarity and fills `MAX_CONTEXT_CHARS` with less relevant text.
+- **Chunk overlap (`10%`–`20%` of `CHUNK_SIZE`):** Repeats trailing characters from one chunk at the start of the next so sentences, headings, or numbers sitting on a split boundary stay intact in at least one chunk. (Markdown tables are kept atomic up to `max(CHUNK_SIZE * 1.6, 1600)` characters, and `ENABLE_PARENT_CONTEXT=true` also attaches adjacent chunk snippets.)
+
+| Document type | Starting `CHUNK_SIZE` | Starting `CHUNK_OVERLAP` | Why it works |
+| --- | ---: | ---: | --- |
+| **Technical manuals & specs** | `800` | `150` | Keeps numbered procedures and exact identifiers focused without mixing sections |
+| **Long-form articles & reports** | `1000` | `200` | Matches the default; balances paragraph context with clean top-k precision |
+| **Meeting transcripts & chat logs** | `600` | `120` | Separates rapid speaker turns while preserving brief back-and-forth context |
+| **Short FAQs & API references** | `500` | `80` | Isolates individual Q&A pairs or endpoints so unrelated entries do not blur together |
+
+Treat these numbers as **starting points to tune**, not fixed rules. Evaluate changes against your own documents with `python -m src.evaluate --compare` and the [Retrieval Evaluation Checklist](docs/retrieval-evaluation-checklist.md).
+
 ---
 
 ## Evaluation & Retrieval Benchmarks
+
+See [How to read the benchmark metrics](docs/benchmark-metrics.md) for a worked ranking example, score definitions, and how much one query can move each result.
 
 ### Public Multi-Corpus Benchmark (`arXiv:2005.11401` + `IETF RFC 9110`)
 
@@ -241,7 +337,7 @@ Instead of evaluating only on toy 1-page samples, `src/evaluate.py --suite publi
 | Static Hybrid (BM25 + Dense, 0.5 / 0.5) | 75.00% | 45.00% | 0.5292 | 5 / 20 | 18.63 ms |
 | **Adaptive Hybrid + FlashRank Fusion** | **80.00%** | **55.00%** | **0.6250** | **4 / 20** | 70.41 ms |
 
-![Public Multi-Corpus Retrieval Benchmark](docs/assets/public_benchmark.svg)
+![Bar chart comparing public multi-corpus retrieval benchmark at top-4: Adaptive Hybrid plus FlashRank achieves 80.00% Evidence Recall@4 versus 75.00% for Static Hybrid and BM25-Only and 60.00% for Dense-Only](docs/assets/public_benchmark.svg)
 
 **Key Takeaways & Honest Error Analysis:**
 - **Dense-Only** (`all-MiniLM-L6-v2`) struggles on exact HTTP section IDs (`15.4.9`, `13.2.2`), status codes (`308`), and dense paper table numbers, missing **8/20** queries.
@@ -291,6 +387,8 @@ python -m src.evaluate --pdf data/financial_report.pdf --output evaluation_repor
 python -m src.evaluate --pdf data/financial_report.pdf --questions custom_qa.json --output evaluation_report.json
 ```
 
+If answer generation fails, the command exits with a nonzero status and leaves any existing reports unchanged. Use `--compare` to evaluate retrieval without an LLM. The benchmark workflow runs this comparison when `GROQ_API_KEY` is unset.
+
 Read the architecture & reproducible retrieval notes in [`docs/blog_hybrid_rag_benchmark.md`](docs/blog_hybrid_rag_benchmark.md).
 
 ---
@@ -336,7 +434,7 @@ Read the architecture & reproducible retrieval notes in [`docs/blog_hybrid_rag_b
 
 Thanks to everyone who has contributed code, benchmarks, security hardening, and documentation to **Advanced Production Hybrid RAG Engine**:
 
-[![Contributors](https://contrib.rocks/image?repo=ShashankS1011/advanced-hybrid-rag)](https://github.com/ShashankS1011/advanced-hybrid-rag/graphs/contributors)
+[![Grid of repository contributor avatars](https://contrib.rocks/image?repo=ShashankS1011/advanced-hybrid-rag)](https://github.com/ShashankS1011/advanced-hybrid-rag/graphs/contributors)
 
 ---
 
@@ -346,3 +444,23 @@ Thanks to everyone who has contributed code, benchmarks, security hardening, and
 - **Contributing:** Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and abide by our [Code of Conduct](CODE_OF_CONDUCT.md).
 - **Security:** Report vulnerabilities privately following [SECURITY.md](SECURITY.md).
 - **License:** Released under the [MIT License](LICENSE).
+
+For a first run, start with a small sample document before indexing a large collection. This makes it easier to confirm that your model provider, API key, and storage settings are working. Never commit a real API key or share one in an issue or pull request.
+
+## Offline answer abstention calibration
+
+The calibration report uses a JSON array of pre-scored questions. Each row needs a finite numeric score and a boolean answerable label; include both answerable and unanswerable examples. A question field may be included for traceability. Higher scores must mean stronger evidence to answer. This tool does not retrieve documents or generate answers.
+
+For a new corpus, freeze the corpus and retrieval configuration, label a representative set of questions against that corpus, and compute one comparable higher-is-better score per question using the same configuration. Keep the corpus version, labeling process, and score provenance with the dataset. Use held-out questions to check any chosen threshold.
+
+The test fixture in tests/abstention_calibration_fixture.json is a toy example. Its labels assume the corpus says the tower is blue and the garden has two trees; its scores are synthetic, not a benchmark or a deployment recommendation.
+
+Run from the repository root, replacing the fixture with your own scored set and choosing candidate thresholds:
+
+    python -m src.abstention_calibration tests/abstention_calibration_fixture.json --thresholds 0.5 0.75 0.9 --json calibration.json --markdown calibration.md
+
+At each threshold, score >= threshold means answer; otherwise abstain. Coverage is the answered fraction. Decision accuracy is the fraction whose answer/abstain decision matches the label, not generated-answer accuracy. False abstention rate is the fraction of answerable questions abstained on.
+
+The recommendation maximizes decision accuracy among the supplied candidates, breaking ties by higher coverage and then lower threshold. Compare the full table: raising a threshold can reduce coverage and increase false abstentions. Choose according to application costs and validate on held-out data.
+
+This is a per-question score surrogate, not an exact simulation of SCORE_THRESHOLD in the pipeline: the pipeline filters scored chunks when the threshold is positive and retains unscored chunks. Validate the mapping and actual abstention behavior before applying a threshold.

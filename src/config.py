@@ -31,6 +31,7 @@ class Settings:
     RERANK_MODEL: str = "ms-marco-TinyBERT-L-2-v2"
     DEVICE: str = "cpu"
     SCORE_THRESHOLD: float = 0.0
+    MMR_DIVERSITY_WEIGHT: float = 0.0
     MAX_OUTPUT_TOKENS: int = 1024
     MAX_CONTEXT_CHARS: int = 12000
     LLM_TIMEOUT_SECONDS: float = 60.0
@@ -108,6 +109,7 @@ class Settings:
         self.RERANK_MODEL = os.getenv("RERANK_MODEL", self.RERANK_MODEL).strip()
         self.DEVICE = os.getenv("DEVICE", self.DEVICE).strip()
         self.SCORE_THRESHOLD = float(os.getenv("SCORE_THRESHOLD", self.SCORE_THRESHOLD))
+        self.MMR_DIVERSITY_WEIGHT = float(os.getenv("MMR_DIVERSITY_WEIGHT", self.MMR_DIVERSITY_WEIGHT))
         self.MAX_OUTPUT_TOKENS = int(os.getenv("MAX_OUTPUT_TOKENS", self.MAX_OUTPUT_TOKENS))
         self.MAX_CONTEXT_CHARS = int(os.getenv("MAX_CONTEXT_CHARS", self.MAX_CONTEXT_CHARS))
         self.LLM_TIMEOUT_SECONDS = float(os.getenv("LLM_TIMEOUT_SECONDS", self.LLM_TIMEOUT_SECONDS))
@@ -140,6 +142,8 @@ class Settings:
             raise ValueError("SPARSE_WEIGHT must be between 0.0 and 1.0.")
         if not (0.0 <= self.TEMPERATURE <= 2.0):
             raise ValueError("TEMPERATURE must be between 0.0 and 2.0.")
+        if not (0.0 <= self.MMR_DIVERSITY_WEIGHT <= 1.0):
+            raise ValueError("MMR_DIVERSITY_WEIGHT must be between 0.0 and 1.0.")
         if self.MAX_OUTPUT_TOKENS <= 0:
             raise ValueError("MAX_OUTPUT_TOKENS must be greater than zero.")
         if self.MAX_CONTEXT_CHARS <= 0:
@@ -170,8 +174,8 @@ class Settings:
         """Returns the resolved model identifier for the active LLM provider."""
         provider = (self.LLM_PROVIDER or "groq").lower()
         if provider in ("ollama", "openai_compatible") and self.LLM_MODEL:
-            return self.LLM_MODEL
-        return self.LLM_MODEL or self.GROQ_MODEL
+            return self.LLM_MODEL.strip()
+        return (self.LLM_MODEL or "").strip() or self.GROQ_MODEL.strip()
 
     def is_provider_configured(self) -> bool:
         """Returns True when credentials/endpoints required for the configured LLM provider are present."""

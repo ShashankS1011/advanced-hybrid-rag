@@ -33,15 +33,24 @@ jobs:
           pip install -r requirements.txt
 
       - name: Run RAG Evaluation Benchmark
+        id: benchmark
         env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY || 'test-mock-key' }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GROQ_MODEL: llama-3.1-8b-instant
         run: |
-          python -m src.evaluate --pdf data/financial_report.pdf --output benchmark_report.json
+          if [ -n "$GROQ_API_KEY" ]; then
+            echo "artifact=rag-evaluation-report" >> "$GITHUB_OUTPUT"
+            python -m src.evaluate --pdf data/financial_report.pdf --output benchmark_report.json
+          else
+            echo "::notice::GROQ_API_KEY is unset. Running the retrieval comparison only."
+            echo "artifact=rag-retrieval-comparison" >> "$GITHUB_OUTPUT"
+            python -m src.evaluate --compare --pdf data/financial_report.pdf --output benchmark_report.json
+          fi
 
       - name: Upload Benchmark Artifact
         uses: actions/upload-artifact@v7
         with:
-          name: rag-evaluation-report
+          name: ${{ steps.benchmark.outputs.artifact }}
           path: benchmark_report.json
+          if-no-files-found: error
           retention-days: 14

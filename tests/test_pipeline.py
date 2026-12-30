@@ -171,6 +171,28 @@ def test_verify_answer_citations_with_empty_sources():
     assert cited["unverified_pages"] == [1]
 
 
+def test_verify_answer_citations_repeated_source_markers():
+    sources = [
+        {"file": "report.pdf", "page": 1, "text": "Operating margin improved to 22%."},
+        {"file": "report.pdf", "page": 3, "text": "Total revenue reached $12.5M in Q4."},
+    ]
+    repeated_answer = (
+        "Total revenue reached $12.5M in Q4 [Page 3]. "
+        "Operating margin improved to 22% [Page 1], driven by Q4 revenue of $12.5M [Page 3]."
+    )
+    result = verify_answer_citations(repeated_answer, sources)
+    assert result["status"] == "verified"
+    assert result["grounded"] is True
+    assert result["cited_pages"] == [3, 1]
+    assert result["valid_pages"] == [3, 1]
+    assert result["unverified_pages"] == []
+
+    uncited = verify_answer_citations("No citations are present in this answer.", sources)
+    assert uncited["status"] == "uncited"
+    assert uncited["cited_pages"] == []
+    assert uncited["valid_pages"] == []
+
+
 def test_openai_compatible_native_async_streaming_and_retry(monkeypatch):
     import asyncio
 
@@ -243,6 +265,51 @@ def test_openai_compatible_native_async_streaming_and_retry(monkeypatch):
     assert "".join(collected) == "Revenue $12.5M [Page 1]."
 
 
+@pytest.mark.parametrize(
+    ("provider", "setting", "before", "after"),
+    [
+        ("groq", "GROQ_MODEL", "groq-a", "groq-b"),
+        ("ollama", "LLM_MODEL", "", "groq-default"),
+        ("openai_compatible", "LLM_MODEL", "model-a", "model-b"),
+    ],
+)
+def test_cache_key_tracks_active_model(mock_pipeline, monkeypatch, provider, setting, before, after):
+    from src.config import settings
+
+    monkeypatch.setattr(settings, "ENABLE_QUERY_CACHE", True)
+    monkeypatch.setattr(settings, "LLM_PROVIDER", provider)
+    monkeypatch.setattr(settings, "GROQ_MODEL", "groq-default")
+    monkeypatch.setattr(settings, "LLM_MODEL", "other")
+    monkeypatch.setattr(settings, setting, before)
+    query = "What was total net revenue?"
+    key = mock_pipeline._cache_key(query)
+    mock_pipeline.store_cached_answer(query, {"answer": "first"})
+    assert mock_pipeline._cache_key(query) == key
+    assert mock_pipeline.get_cached_answer(query) == {"answer": "first", "cached": True}
+
+    monkeypatch.setattr(settings, setting, after)
+    assert mock_pipeline.get_cached_answer(query) is None
+    assert mock_pipeline._cache_key(query) != key
+
+
+@pytest.mark.parametrize(
+    ("lookup", "threshold"),
+    [("total net revenue", 1.0), ("  TOTAL   net revenue ", 1.0), ("What was total net revenue?", 0.9)],
+)
+def test_cached_answers_respect_model_case(mock_pipeline, monkeypatch, lookup, threshold):
+    from src.config import settings
+
+    monkeypatch.setattr(settings, "ENABLE_QUERY_CACHE", True)
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(settings, "LLM_MODEL", "Model-A")
+    mock_pipeline.cache = QueryCache(ttl_seconds=0, semantic_threshold=threshold)
+    mock_pipeline.store_cached_answer("total net revenue", {"answer": "first"})
+
+    assert mock_pipeline.get_cached_answer(lookup) == {"answer": "first", "cached": True}
+    monkeypatch.setattr(settings, "LLM_MODEL", "model-a")
+    assert mock_pipeline.get_cached_answer(lookup) is None
+
+
 def test_rag_pipeline_chunk_cache_skips_reingestion_and_invalidates(tmp_path, monkeypatch):
     from src.config import settings
 
@@ -312,3 +379,27 @@ def test_parallel_subquery_retrieval_and_semantic_cache_and_spans(mock_pipeline)
     assert verified["grounded"] is True
     assert verified["evidence_spans"][0]["page"] == 1
     assert "$12.5 Million" in verified["evidence_spans"][0]["quote"]
+
+
+def test_qa_prompt_assembly_with_empty_and_nonempty_sources(mock_pipeline):
+    from src.prompts import QA_SYSTEM_PROMPT
+
+    empty_context = mock_pipeline._format_docs([])
+    assert empty_context == ""
+
+    empty_prompt = QA_SYSTEM_PROMPT.format(context=empty_context, question="What was Q4 revenue?")
+    assert "I cannot find sufficient information in the document to answer this question." in empty_prompt
+    assert "<document_evidence>\n\n</document_evidence>" in empty_prompt
+    assert "Question: What was Q4 revenue?" in empty_prompt
+    assert "[Page " not in empty_prompt.split("<document_evidence>")[1]
+
+    docs = [
+        Document(
+            page_content="Q4 revenue reached $12.5M.",
+            metadata={"source_file": "report.pdf", "page_number": 2},
+        )
+    ]
+    populated_context = mock_pipeline._format_docs(docs)
+    populated_prompt = QA_SYSTEM_PROMPT.format(context=populated_context, question="What was Q4 revenue?")
+    assert "[Page 2 - report.pdf]" in populated_prompt
+    assert "Q4 revenue reached $12.5M." in populated_prompt

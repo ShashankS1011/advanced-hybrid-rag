@@ -38,6 +38,23 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def normalize_scores(scores: Sequence[float]) -> list[float]:
+    """Min-max normalizes retrieval scores to [0.0, 1.0].
+
+    When all scores are equal (zero span), returns ``0.0`` for each item to
+    avoid division by zero. Returns an empty list when ``scores`` is empty.
+    """
+    values = [float(score) for score in scores]
+    if not values:
+        return []
+    min_score = min(values)
+    max_score = max(values)
+    span = max_score - min_score
+    if span == 0.0:
+        return [0.0] * len(values)
+    return [(score - min_score) / span for score in values]
+
+
 def compute_adaptive_weights(
     query: str, default_dense: float = 0.5, default_sparse: float = 0.5
 ) -> tuple[float, float]:
@@ -106,8 +123,40 @@ def apply_query_retrieval_settings(retriever: Any, query: str) -> tuple[float, f
     return d_weight, s_weight
 
 
+def select_with_mmr(scored: Sequence[tuple[float, Document]], top_n: int, diversity_weight: float) -> list[Document]:
+    """Picks ``top_n`` documents by maximal marginal relevance (MMR).
+
+    ``scored`` holds ``(relevance, document)`` pairs, most relevant first. Each step picks the document with the
+    highest ``(1 - diversity_weight) * relevance - diversity_weight * similarity``, where ``similarity`` is the
+    largest overlap with a document already picked. Overlap is the Jaccard index of the BM25 tokens, so it needs
+    no extra model call and catches repeated wording, not paraphrases. A weight of 0.0 keeps the relevance order.
+    """
+    if diversity_weight <= 0.0:
+        return [doc for _, doc in scored[:top_n]]
+
+    remaining = [(score, doc, set(BM25RetrieverAdapter._tokenize(doc.page_content))) for score, doc in scored]
+    similarity = [0.0] * len(remaining)
+    selected: list[Document] = []
+    while remaining and len(selected) < top_n:
+        gains = [
+            (1.0 - diversity_weight) * item[0] - diversity_weight * sim for item, sim in zip(remaining, similarity)
+        ]
+        best = gains.index(max(gains))
+        _, doc, tokens = remaining.pop(best)
+        similarity.pop(best)
+        selected.append(doc)
+        for idx, (_, _, other) in enumerate(remaining):
+            union = len(tokens | other)
+            if union:
+                similarity[idx] = max(similarity[idx], len(tokens & other) / union)
+    return selected
+
+
 class HybridFlashrankRetriever(BaseRetriever):
-    """Combines EnsembleRetriever candidates with FlashRank reranking and RRF rank-prior fusion."""
+    """Combines EnsembleRetriever candidates with FlashRank reranking and RRF rank-prior fusion.
+
+    ``invoke(query, diversity_weight=...)`` selects the final documents with MMR over the whole reranked pool.
+    """
 
     base_retriever: Any
     base_compressor: Any
@@ -117,7 +166,11 @@ class HybridFlashrankRetriever(BaseRetriever):
 
     @time_execution
     def _get_relevant_documents(
-        self, query: str, *, run_manager: CallbackManagerForRetrieverRun | None = None
+        self,
+        query: str,
+        *,
+        run_manager: CallbackManagerForRetrieverRun | None = None,
+        diversity_weight: float = 0.0,
     ) -> list[Document]:
         candidates = list(self.base_retriever.invoke(query))
         if not candidates:
@@ -156,7 +209,7 @@ class HybridFlashrankRetriever(BaseRetriever):
             scored.append((blended, doc))
 
         scored.sort(key=lambda pair: pair[0], reverse=True)
-        return [doc for _, doc in scored[: max(1, int(self.top_n))]]
+        return select_with_mmr(scored, max(1, int(self.top_n)), diversity_weight)
 
 
 class HybridRetrieverAdapter(BaseRetriever):
@@ -345,7 +398,7 @@ class RerankerBackend(Protocol):
 class ChromaVectorBackend:
     """Default local persistent ChromaDB vector backend."""
 
-    def __init__(self, persist_directory: str | None = None):
+    def __init__(self, persist_directory: str | None = None) -> None:
         self.persist_directory = persist_directory
 
     def as_retriever(
@@ -390,7 +443,7 @@ class NoOpRerankerBackend:
     """Pass-through reranker backend for latency-sensitive or offline deployments."""
 
     class _PassThroughCompressor:
-        def __init__(self, top_n: int):
+        def __init__(self, top_n: int) -> None:
             self.top_n = top_n
 
         def compress_documents(self, documents: Sequence[Document], query: str) -> list[Document]:

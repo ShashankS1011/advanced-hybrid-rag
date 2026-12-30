@@ -1,0 +1,22 @@
+[
+    {
+        "question": "What color is the tower?",
+        "score": 0.9,
+        "answerable": true
+    },
+    {
+        "question": "How many trees are in the garden?",
+        "score": 0.7,
+        "answerable": true
+    },
+    {
+        "question": "How tall is the tower?",
+        "score": 0.6,
+        "answerable": false
+    },
+    {
+        "question": "Who planted the trees?",
+        "score": 0.2,
+        "answerable": false
+    }
+]
