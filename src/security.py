@@ -171,7 +171,7 @@ class _MarkupRedactor(HTMLParser):
         # still opens an element whose content runs to its closing tag.
         self.handle_starttag(tag, attrs)
 
-    def set_cdata_mode(self, elem: str, escapable: bool = False) -> None:
+    def set_cdata_mode(self, elem: str | None, escapable: bool = False) -> None:
         try:
             super().set_cdata_mode(elem, escapable)  # type: ignore[call-arg]
         except TypeError:
@@ -199,7 +199,7 @@ class _MarkupRedactor(HTMLParser):
             return super().parse_endtag(i)
         self.handle_endtag(tag, len(self._text) - len(buffer) + i)
         if self.cdata_elem == tag:
-            self.set_cdata_mode("")
+            self.set_cdata_mode(None)
         return end
 
     def handle_endtag(self, tag: str, offset: int | None = None) -> None:
