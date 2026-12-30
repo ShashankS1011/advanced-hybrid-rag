@@ -8,8 +8,12 @@ Provides:
 - Exception sanitization to prevent API key and internal path leakage
 """
 
+import hashlib
+import hmac
 import os
 import re
+import secrets
+from html.parser import HTMLParser
 from typing import NamedTuple
 
 SUPPORTED_UPLOAD_EXTENSIONS = {
@@ -112,8 +116,110 @@ _SECRET_PATTERNS = [
     re.compile(r"\b(?:gsk_|sk-)[A-Za-z0-9_\-]{15,}"),
     re.compile(r"\bBearer\s+[A-Za-z0-9_\-\.]{15,}", re.IGNORECASE),
 ]
-_SCRIPT_BLOCK_PATTERN = re.compile(r"<\s*script\b[^>]*>.*?<\s*/\s*script\s*>", re.IGNORECASE | re.DOTALL)
-_SCRIPT_TAG_PATTERN = re.compile(r"<\s*/?\s*script\b[^>]*>", re.IGNORECASE)
+
+
+class _MarkupRedactor(HTMLParser):
+    """Locates script and style elements so their raw spans can be redacted.
+
+    The standard library parser decides where elements start and end, which
+    handles malformed closing tags, quoted attribute values, nested markup,
+    comments and character references the way an HTML parser does. Only the
+    spans it reports are replaced, so the surrounding text is preserved
+    exactly as retrieved.
+    """
+
+    _REDACTED_TAGS = {"script": "[REDACTED_SCRIPT]", "style": "[REDACTED_STYLE]"}
+
+    def __init__(self, text: str) -> None:
+        super().__init__(convert_charrefs=False)
+        self._text = text
+        self._line_starts = [0]
+        for line in text.splitlines(keepends=True):
+            self._line_starts.append(self._line_starts[-1] + len(line))
+        self._spans: list[tuple[int, int, str]] = []
+        self._open_tag: str | None = None
+        self._open_start = 0
+
+    def _offset(self) -> int:
+        line, column = self.getpos()
+        return self._line_starts[line - 1] + column
+
+    def _tag_end(self, start: int) -> int:
+        quote = ""
+        for index in range(start, len(self._text)):
+            char = self._text[index]
+            if quote:
+                if char == quote:
+                    quote = ""
+            elif char in "\"'":
+                quote = char
+            elif char == ">":
+                return index + 1
+        return len(self._text)
+
+    def handle_starttag(
+        self, tag: str, attrs: list[tuple[str, str | None]]
+    ) -> None:
+        if tag in self._REDACTED_TAGS and self._open_tag is None:
+            self._open_tag = tag
+            self._open_start = self._offset()
+
+    def handle_startendtag(
+        self, tag: str, attrs: list[tuple[str, str | None]]
+    ) -> None:
+        # Script and style are not void elements, so a self closing form
+        # still opens an element whose content runs to its closing tag.
+        self.handle_starttag(tag, attrs)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag not in self._REDACTED_TAGS:
+            return
+        end = self._tag_end(self._offset())
+        if self._open_tag == tag:
+            self._spans.append((self._open_start, end, tag))
+            self._open_tag = None
+        elif self._open_tag is None:
+            self._spans.append((self._offset(), end, tag))
+
+    def redact(self) -> str:
+        self.feed(self._text)
+        self.close()
+        if self._open_tag is not None:
+            # An unclosed element runs to the end of the retrieved text.
+            self._spans.append((self._open_start, len(self._text), self._open_tag))
+            self._open_tag = None
+        if not self._spans:
+            return self._text
+        pieces = []
+        cursor = 0
+        for start, end, tag in self._spans:
+            pieces.append(self._text[cursor:start])
+            pieces.append(self._REDACTED_TAGS[tag])
+            cursor = end
+        pieces.append(self._text[cursor:])
+        return "".join(pieces)
+
+
+_FINGERPRINT_KEY = secrets.token_bytes(32)
+
+
+def credential_fingerprint(credential: str | None) -> str:
+    """Returns a stable identity value for a credential within this process.
+
+    The value only tells call sites whether the credential changed, for
+    cache keys and session state. It is never used to authenticate anyone
+    and it is never stored beyond the process. A plain digest of a
+    credential would let anyone holding the digest test guesses offline,
+    so the digest is keyed with a random key generated for this process
+    that never leaves memory. A leaked fingerprint therefore cannot be
+    used to confirm a guessed credential, and a slow password hash is
+    not needed because nothing here verifies a password.
+    """
+    if not credential:
+        return ""
+    return hmac.new(
+        _FINGERPRINT_KEY, credential.encode("utf-8"), hashlib.sha256
+    ).hexdigest()[:32]
 
 
 def redact_secrets(text: str) -> str:
@@ -126,8 +232,7 @@ def redact_secrets(text: str) -> str:
 
 def sanitize_retrieved_context(text: str) -> str:
     """Neutralizes indirect prompt-injection directives or boundary tags embedded inside document text."""
-    sanitized = _SCRIPT_BLOCK_PATTERN.sub("[REDACTED_SCRIPT]", str(text or ""))
-    sanitized = _SCRIPT_TAG_PATTERN.sub("[REDACTED_SCRIPT]", sanitized)
+    sanitized = _MarkupRedactor(str(text or "")).redact()
     for pattern in _INDIRECT_INJECTION_PATTERNS:
         sanitized = pattern.sub("[REDACTED_DIRECTIVE]", sanitized)
     return redact_secrets(sanitized)
