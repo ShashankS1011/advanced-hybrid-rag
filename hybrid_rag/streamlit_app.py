@@ -48,6 +48,7 @@ from src.pipeline import assess_evidence_support, format_retrieval_only_answer, 
 from src.security import (
     SUPPORTED_UPLOAD_EXTENSIONS,
     check_prompt_security,
+    credential_fingerprint,
     sanitize_error_message,
     sanitize_upload_filename,
 )
@@ -105,7 +106,7 @@ def _cached_provider_health(provider: str, model: str, credential_fingerprint: s
 
 def _provider_health(active_key: str) -> dict:
     credential = active_key or settings.LLM_API_KEY or settings.LLM_BASE_URL
-    fingerprint = hashlib.sha256(credential.encode("utf-8")).hexdigest()[:16] if credential else "none"
+    fingerprint = credential_fingerprint(credential) or "none"
     return _cached_provider_health(settings.LLM_PROVIDER, settings.active_model_name, fingerprint)
 
 
@@ -214,9 +215,9 @@ def main() -> None:
     )
     if (
         st.session_state.get("generation_unavailable_fingerprint")
-        == hashlib.sha256((active_key or settings.LLM_API_KEY or settings.LLM_BASE_URL).encode("utf-8")).hexdigest()[
-            :16
-        ]
+        == credential_fingerprint(
+        active_key or settings.LLM_API_KEY or settings.LLM_BASE_URL
+    )
     ):
         provider_health = {
             "status": "unavailable",
@@ -984,9 +985,9 @@ def main() -> None:
                                     except Exception as llm_exc:
                                         logger.warning("LLM stream failed, falling back to retrieval-only: %s", llm_exc)
                                         credential = active_key or settings.LLM_API_KEY or settings.LLM_BASE_URL
-                                        st.session_state["generation_unavailable_fingerprint"] = hashlib.sha256(
-                                            credential.encode("utf-8")
-                                        ).hexdigest()[:16]
+                                        st.session_state["generation_unavailable_fingerprint"] = credential_fingerprint(
+            credential
+        )
                                         _cached_provider_health.clear()
                                         full_answer = format_retrieval_only_answer(
                                             user_query,
