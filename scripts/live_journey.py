@@ -23,15 +23,19 @@ def _wait_for_text(page, text: str, timeout: int = 120_000) -> None:
 
 
 def _wake_app(page) -> None:
-    for label in ("Yes, get this app back up", "Wake up", "Get this app back up"):
-        button = page.get_by_role("button", name=re.compile(re.escape(label), re.IGNORECASE))
-        if button.count():
-            try:
-                button.first.click(timeout=5_000)
-                page.wait_for_timeout(5_000)
-                return
-            except Exception:
-                pass
+    for _ in range(15):
+        if page.get_by_text("Ask a question").count():
+            return
+        for label in ("Yes, get this app back up", "Wake up", "Get this app back up"):
+                    button = page.get_by_role("button", name=re.compile(re.escape(label), re.IGNORECASE))
+                    if button.count():
+                        try:
+                            button.first.click(timeout=5_000)
+                            page.wait_for_timeout(5_000)
+                                return
+                    except Exception:
+                        pass
+               page.wait_for_timeout(2_000)                             
 
 
 def _click_button(page, label: str) -> None:
