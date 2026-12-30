@@ -80,12 +80,12 @@ def test_llm_generation_does_not_retry_unauthorized(monkeypatch):
 
 
 def test_public_hybrid_rag_namespace_and_cli_version(capsys, tmp_path, monkeypatch):
-    assert hybrid_rag.__version__ == "1.4.4"
+    assert hybrid_rag.__version__ == "1.5.0"
     assert hybrid_rag.RAGPipeline is RAGPipeline
     exit_code = cli.main(["version"])
     assert exit_code == 0
     captured = capsys.readouterr()
-    assert "1.4.4" in captured.out
+    assert "1.5.0" in captured.out
 
     # Verify CLI UI entrypoint resolves bundled hybrid_rag/streamlit_app.py outside a repo checkout
     monkeypatch.chdir(tmp_path)

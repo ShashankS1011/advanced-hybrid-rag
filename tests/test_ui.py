@@ -54,7 +54,7 @@ def test_streamlit_apptest_warning_when_unconfigured_and_kpi_when_ready(monkeypa
     at.run()
     assert not at.exception
     assert any("Advanced Hybrid RAG Engine" in md.value for md in at.markdown)
-    assert any("LLM Provider Configuration Required" in w.value for w in at.warning)
+    assert any("Retrieval Only demo is active" in item.value for item in at.info)
 
     # 2. Mocked pipeline renders KPI cards & Clear Chat resets messages state
     fake_pipe = MagicMock()
@@ -63,6 +63,10 @@ def test_streamlit_apptest_warning_when_unconfigured_and_kpi_when_ready(monkeypa
     monkeypatch.setattr(settings, "GROQ_API_KEY", "gsk_test_ui_key_12345")
     monkeypatch.setattr("hybrid_rag.streamlit_app.resolve_api_key", lambda: "gsk_test_ui_key_12345")
     monkeypatch.setattr("hybrid_rag.streamlit_app.get_pipeline", lambda paths, h: fake_pipe)
+    monkeypatch.setattr(
+        "hybrid_rag.streamlit_app._provider_health",
+        lambda active_key: {"status": "available", "available": True, "message": "ok"},
+    )
 
     at_ready = AppTest.from_file(_APP_PATH, default_timeout=20)
     at_ready.session_state["messages"] = [{"role": "user", "content": "Hello"}]
@@ -74,7 +78,15 @@ def test_streamlit_apptest_warning_when_unconfigured_and_kpi_when_ready(monkeypa
     clear_buttons = [btn for btn in at_ready.sidebar.button if btn.label == "Clear Chat"]
     assert clear_buttons
     clear_buttons[0].click().run()
+    assert at_ready.session_state["messages"] != []
+    confirm_buttons = [btn for btn in at_ready.sidebar.button if btn.label == "Confirm clear"]
+    assert confirm_buttons
+    confirm_buttons[0].click().run()
     assert at_ready.session_state["messages"] == []
+    undo_buttons = [btn for btn in at_ready.sidebar.button if btn.label == "Undo clear chat"]
+    assert undo_buttons
+    undo_buttons[0].click().run()
+    assert at_ready.session_state["messages"] == [{"role": "user", "content": "Hello"}]
 
 
 def test_streamlit_apptest_works_zero_key_in_retrieval_only_mode(monkeypatch):

@@ -1,6 +1,3 @@
-import re
-from urllib.parse import urlparse
-
 import pytest
 
 from src.security import (
@@ -65,13 +62,10 @@ def test_sanitize_error_message():
 def test_sanitize_error_message_invalid_api_key():
     raw_error = "Error code: 401 - {'error': {'message': 'Invalid API Key', 'type': 'invalid_request_error', 'code': 'invalid_api_key'}}"
     sanitized = sanitize_error_message(Exception(raw_error))
-    assert "Authentication Error (401 - Invalid API Key)" in sanitized
-    url_match = re.search(r"https://[^\s]+", sanitized)
-    assert url_match is not None
-    parsed = urlparse(url_match.group(0))
-    assert parsed.scheme == "https"
-    assert parsed.hostname == "console.groq.com"
-    assert parsed.path == "/keys"
+    assert sanitized == "Generation is unavailable because the configured provider credentials were rejected."
+    assert "401" not in sanitized
+    assert "Streamlit" not in sanitized
+    assert "console.groq.com" not in sanitized
 
 
 def test_sanitize_upload_filename_allows_valid_and_rejects_degenerate():

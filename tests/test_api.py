@@ -841,9 +841,9 @@ def test_pdf_page_preview_endpoint_and_dynamic_supported_formats_detail():
     # 2. PDF page preview PNG endpoint returns real PNG bytes & validates bounds
     mock_pipe = object.__new__(RAGPipeline)
     mock_pipe.doc_id = "pdf_preview_1"
-    mock_pipe.document_path = "data/financial_report.pdf"
-    mock_pipe.document_paths = ["data/financial_report.pdf"]
-    mock_pipe.metrics = {"document_pages": 1, "chunks_created": 2}
+    mock_pipe.document_path = "data/cloud_architecture_handbook.pdf"
+    mock_pipe.document_paths = ["data/cloud_architecture_handbook.pdf"]
+    mock_pipe.metrics = {"document_pages": 4, "chunks_created": 5}
     _PIPELINE_REGISTRY["pdf_preview_1"] = mock_pipe
 
     resp = client.get("/documents/pdf_preview_1/pages/1.png?dpi=100")

@@ -535,7 +535,7 @@ def test_verify_answer_citations_states():
     assert bad["unverified_pages"] == [42]
 
     uncited = verify_answer_citations("I cannot find sufficient information.", sources)
-    assert uncited["status"] == "uncited"
+    assert uncited["status"] == "insufficient"
     assert uncited["grounded"] is False
 
 
