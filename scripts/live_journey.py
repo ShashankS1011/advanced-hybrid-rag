@@ -41,6 +41,7 @@ def _wake_app(page) -> None:
 def _click_button(page, label: str) -> None:
     button = page.get_by_role("button", name=re.compile(re.escape(label), re.IGNORECASE)).first
     button.scroll_into_view_if_needed()
+    page.wait_for_timeout(3_000)
     button.click(force=True)
 
 
