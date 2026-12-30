@@ -171,6 +171,30 @@ class _MarkupRedactor(HTMLParser):
         # still opens an element whose content runs to its closing tag.
         self.handle_starttag(tag, attrs)
 
+    def set_cdata_mode(self, elem: str) -> None:
+        super().set_cdata_mode(elem)
+        if elem:
+            # Browsers accept attributes on a closing tag, as in a closing
+            # script tag followed by a stray word, so look for that form
+            # as well as the plain form the parser looks for by default.
+            self.interesting = re.compile(
+                r"</\s*%s(?:\s[^>]*)?>" % elem, re.IGNORECASE
+            )
+
+    def parse_endtag(self, i: int) -> int:
+        # The parser only recognizes plain closing tags. Script and style
+        # closing tags may carry stray attributes, so recognize those here
+        # and let the parser handle every other closing tag.
+        end = self._tag_end(i)
+        parts = self._text[i + 2 : end].strip().split(None, 1)
+        tag = parts[0].rstrip("/>").lower() if parts else ""
+        if tag not in self._REDACTED_TAGS:
+            return super().parse_endtag(i)
+        self.handle_endtag(tag)
+        if self.cdata_elem == tag:
+            self.set_cdata_mode("")
+        return end
+
     def handle_endtag(self, tag: str) -> None:
         if tag not in self._REDACTED_TAGS:
             return
