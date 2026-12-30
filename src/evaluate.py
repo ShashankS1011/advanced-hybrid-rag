@@ -73,6 +73,12 @@ def format_markdown_table(report: dict[str, object]) -> str:
         lines.append("| " + " | ".join(cells) + " |")
     if report.get("grading_scale"):
         lines.extend(["", f"nDCG grading scale: {report['grading_scale']}"])
+
+    if report.get("ndcg_deltas"):
+        lines.extend(["", "| Question | Static Hybrid | Adaptive + FlashRank | nDCG change |", "|---|---|---|---|"])
+        for row in report["ndcg_deltas"]:
+            scores = f"{row['baseline']:.4f} | {row['candidate']:.4f} | {row['delta']:+.4f}"
+            lines.append(f"| {_markdown_cell(row['question'], str)} | {scores} |")
     return "\n".join(lines)
 
 
@@ -493,6 +499,16 @@ def _ndcg_deltas(questions: list[str], baseline: list[float], candidate: list[fl
     ]
 
 
+def _print_ndcg_deltas(report: dict[str, object]) -> None:
+    """Prints the nDCG change per question, if the report has any."""
+    deltas = report.get("ndcg_deltas")
+    if not deltas:
+        return
+    print("\nnDCG change per question (Static Hybrid -> Adaptive Hybrid + FlashRank):")
+    for row in deltas:
+        print(f"  {row['delta']:+.4f} | {row['question']}")
+
+
 def validate_public_corpus_key(corpus: str | None) -> str | None:
     """Returns ``corpus`` if valid, otherwise raises listing every valid key."""
     if corpus is None or corpus in PUBLIC_BENCHMARK_CORPORA:
@@ -609,6 +625,11 @@ def run_public_benchmark(
         "total_queries": total_queries,
         "corpora": corpus_summaries,
         "results": results,
+        "ndcg_deltas": _ndcg_deltas(
+            [item["question"] for spec in selected.values() for item in spec["queries"]],
+            strategy_totals["Static Hybrid (BM25 + Chroma)"]["ndcg_scores"],
+            strategy_totals["Adaptive Hybrid + FlashRank"]["ndcg_scores"],
+        ),
     }
 
 
@@ -870,6 +891,7 @@ def main():
         with open(args.output, "w", encoding="utf-8") as f:
             json.dump(_json_safe(comp), f, indent=2, allow_nan=False)
         print(f"\nnDCG grading scale: {GRADING_SCALE}")
+        _print_ndcg_deltas(comp)
         print(f"\nPublic benchmark report written to: {args.output}")
         maybe_write_markdown(comp)
         return
@@ -890,6 +912,7 @@ def main():
         with open(args.output, "w", encoding="utf-8") as f:
             json.dump(_json_safe(comp), f, indent=2, allow_nan=False)
         print(f"\nnDCG grading scale: {GRADING_SCALE}")
+        _print_ndcg_deltas(comp)
         print(f"\nComparison report written to: {args.output}")
         maybe_write_markdown(comp)
         return

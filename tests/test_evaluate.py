@@ -539,3 +539,9 @@ def test_markdown_report_shows_grading_scale_once():
     assert "| Dense | 0.5000 |\n| Hybrid | 0.7500 |" in table
     assert table.count("nDCG grading scale") == 1
     assert table.endswith(GRADING_SCALE)
+
+
+def test_markdown_report_shows_ndcg_deltas():
+    deltas = [{"question": "A | B?", "baseline": 1.0, "candidate": 0.6309, "delta": -0.3691}]
+    table = format_markdown_table({"top_k": 4, "results": [{"strategy": "Dense", "ndcg": 0.5}], "ndcg_deltas": deltas})
+    assert table.endswith(r"| A \| B? | 1.0000 | 0.6309 | -0.3691 |")
