@@ -1,8 +1,11 @@
+import hashlib
+
 import pytest
 
 from src.security import (
     SUPPORTED_UPLOAD_EXTENSIONS,
     check_prompt_security,
+    credential_fingerprint,
     sanitize_error_message,
     sanitize_retrieved_context,
     sanitize_upload_filename,
@@ -257,3 +260,53 @@ def test_unsupported_upload_type_message_names_supported_formats():
     assert ".exe" in message
     assert "Supported formats" in message
     assert ".pdf" in message
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("keep <script>alert(1)</script> keep", "keep [REDACTED_SCRIPT] keep"),
+        ("keep <SCRIPT SRC=x>alert(1)</SCRIPT> keep", "keep [REDACTED_SCRIPT] keep"),
+        ("keep <script>alert(1)</script bar> keep", "keep [REDACTED_SCRIPT] keep"),
+        ("keep <script data-note='a>b'>alert(1)</script> keep", "keep [REDACTED_SCRIPT] keep"),
+        (
+            "keep <script><script>alert(1)</script>after</script> keep",
+            "keep [REDACTED_SCRIPT]after[REDACTED_SCRIPT] keep",
+        ),
+        ("keep <script>alert(1)", "keep [REDACTED_SCRIPT]"),
+        ("keep <script/>alert(1)</script> keep", "keep [REDACTED_SCRIPT] keep"),
+        ("keep </script> keep", "keep [REDACTED_SCRIPT] keep"),
+        ("keep </script bar> keep", "keep [REDACTED_SCRIPT] keep"),
+        ("keep <style>body { color: red; }</style> keep", "keep [REDACTED_STYLE] keep"),
+        ("keep <style>body {}</style media=screen> keep", "keep [REDACTED_STYLE] keep"),
+        ("keep <style>body {}", "keep [REDACTED_STYLE]"),
+        ("keep <p>Tom &amp; Jerry</p> keep", "keep <p>Tom &amp; Jerry</p> keep"),
+        (
+            "keep &lt;script&gt;alert(1)&lt;/script&gt; keep",
+            "keep &lt;script&gt;alert(1)&lt;/script&gt; keep",
+        ),
+        (
+            "keep <!-- <script>alert(1)</script> --> keep",
+            "keep <!-- <script>alert(1)</script> --> keep",
+        ),
+        ("keep <script", "keep <script"),
+        ("keep <p>plain</p> keep", "keep <p>plain</p> keep"),
+    ],
+)
+def test_sanitize_retrieved_context_markup(raw, expected):
+    assert sanitize_retrieved_context(raw) == expected
+
+
+def test_credential_fingerprint_is_stable_and_keyed():
+    fingerprint = credential_fingerprint("secret value")
+    assert fingerprint == credential_fingerprint("secret value")
+    assert fingerprint != credential_fingerprint("other value")
+    assert len(fingerprint) == 32
+    assert "secret value" not in fingerprint
+    plain_digest = hashlib.sha256("secret value".encode("utf-8")).hexdigest()
+    assert fingerprint != plain_digest[:32]
+
+
+def test_credential_fingerprint_empty_values():
+    assert credential_fingerprint("") == ""
+    assert credential_fingerprint(None) == ""
