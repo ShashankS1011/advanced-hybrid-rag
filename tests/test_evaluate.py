@@ -5,8 +5,11 @@ import pytest
 from langchain_core.documents import Document
 
 from src.evaluate import (
+    GRADING_SCALE,
     EvaluationReport,
     _grade_chunk,
+    _query_ndcg,
+    compare_retrieval_strategies,
     compute_citation_precision,
     compute_citation_score,
     compute_ndcg,
@@ -102,6 +105,7 @@ def test_evaluate_cli_compare_writes_json(tmp_path, monkeypatch):
                 "evidence_recall": 1.0,
                 "page_hit_rate": 1.0,
                 "mrr": 1.0,
+                "ndcg": 1.0,
                 "avg_latency_ms": 5.0,
             }
         ],
@@ -244,6 +248,7 @@ def test_evaluate_cli_compare_writes_markdown(tmp_path, monkeypatch):
                 "evidence_recall": 1.0,
                 "page_hit_rate": 1.0,
                 "mrr": 1.0,
+                "ndcg": 1.0,
                 "avg_latency_ms": 5.0,
             }
         ],
@@ -489,3 +494,54 @@ def test_validate_dataset_keeps_relevance_judgments():
 def test_validate_dataset_rejects_bad_judgments(judgments):
     with pytest.raises(ValueError, match="relevance_judgments"):
         validate_benchmark_dataset([{"question": "Q?", "relevance_judgments": judgments}])
+
+
+def test_query_ndcg_uses_all_chunks_for_ideal():
+    item = {"relevance_judgments": [{"terms": ["alpha"], "grade": 3}, {"terms": ["beta"], "grade": 1}]}
+    best, partial, other = (Document(page_content=text) for text in ("alpha", "beta", "gamma"))
+    chunks = [other, partial, best]
+
+    assert _query_ndcg([best, partial], chunks, item, k=2) == pytest.approx(1.0)
+    assert _query_ndcg([partial], chunks, item, k=2) == pytest.approx(0.1310, abs=1e-4)
+
+
+def test_compare_reports_ndcg_per_strategy(monkeypatch):
+    best, partial, other = (
+        Document(page_content=text, metadata={"page_number": 1}) for text in ("alpha", "beta", "gamma")
+    )
+    item = {
+        "question": "Q?",
+        "relevance_judgments": [{"terms": ["alpha"], "grade": 3}, {"terms": ["beta"], "grade": 1}],
+    }
+    ingestor, builder, hybrid = MagicMock(), MagicMock(), MagicMock()
+    ingestor.load_document.return_value = [best]
+    ingestor.chunk_documents.return_value = [other, partial, best]
+    dense = builder._build_dense_retriever.return_value.vectorstore.as_retriever.return_value
+    dense.invoke.return_value = [partial]
+    hybrid.invoke.return_value = [partial, best]
+    builder.get_hybrid_reranked_retriever.return_value.invoke.return_value = [best, partial]
+
+    monkeypatch.setattr("src.ingest.DocumentIngestor", lambda: ingestor)
+    monkeypatch.setattr("src.retriever.HybridRetrieverBuilder", lambda chunks: builder)
+    monkeypatch.setattr("src.retriever.apply_query_retrieval_settings", lambda retriever, question: None)
+    monkeypatch.setattr("langchain_classic.retrievers.EnsembleRetriever", lambda **kwargs: hybrid)
+    monkeypatch.setattr("src.evaluate.SAMPLE_BENCHMARK", [item])
+
+    report = compare_retrieval_strategies("report.pdf", top_k=2)
+
+    assert [row["ndcg"] for row in report["results"]] == pytest.approx([0.1310, 0.7098, 1.0], abs=1e-4)
+    assert report["ndcg_deltas"] == [{"question": "Q?", "baseline": 0.7098, "candidate": 1.0, "delta": 0.2902}]
+
+
+def test_markdown_report_shows_grading_scale_once():
+    rows = [{"strategy": "Dense", "ndcg": 0.5}, {"strategy": "Hybrid", "ndcg": 0.75}]
+    table = format_markdown_table({"top_k": 4, "grading_scale": GRADING_SCALE, "results": rows})
+    assert "| Dense | 0.5000 |\n| Hybrid | 0.7500 |" in table
+    assert table.count("nDCG grading scale") == 1
+    assert table.endswith(GRADING_SCALE)
+
+
+def test_markdown_report_shows_ndcg_deltas():
+    deltas = [{"question": "A | B?", "baseline": 1.0, "candidate": 0.6309, "delta": -0.3691}]
+    table = format_markdown_table({"top_k": 4, "results": [{"strategy": "Dense", "ndcg": 0.5}], "ndcg_deltas": deltas})
+    assert table.endswith(r"| A \| B? | 1.0000 | 0.6309 | -0.3691 |")

@@ -24,6 +24,7 @@ _STRATEGY_COLUMNS = (
     ("rank1_hit_rate", "Rank-1", lambda value: f"{float(value):.2%}"),
     ("page_hit_rate", "Page Hit@{k}", lambda value: f"{float(value):.2%}"),
     ("mrr", "MRR@{k}", lambda value: f"{float(value):.4f}"),
+    ("ndcg", "nDCG@{k}", lambda value: f"{float(value):.4f}"),
     ("missed_queries", "Missed Queries", lambda value: str(int(value))),
     ("avg_latency_ms", "Avg Latency (ms)", lambda value: f"{float(value):.2f}"),
 )
@@ -70,6 +71,14 @@ def format_markdown_table(report: dict[str, object]) -> str:
     for row in results:
         cells = [_markdown_cell(row.get(key), formatter) for key, _, formatter in columns]
         lines.append("| " + " | ".join(cells) + " |")
+    if report.get("grading_scale"):
+        lines.extend(["", f"nDCG grading scale: {report['grading_scale']}"])
+
+    if report.get("ndcg_deltas"):
+        lines.extend(["", "| Question | Static Hybrid | Adaptive + FlashRank | nDCG change |", "|---|---|---|---|"])
+        for row in report["ndcg_deltas"]:
+            scores = f"{row['baseline']:.4f} | {row['candidate']:.4f} | {row['delta']:+.4f}"
+            lines.append(f"| {_markdown_cell(row['question'], str)} | {scores} |")
     return "\n".join(lines)
 
 
@@ -417,6 +426,9 @@ def evaluate_rag_pipeline(
     return report
 
 
+GRADING_SCALE = "0 = not relevant, 1 = related, 2 = relevant, 3 = best answer (yes/no matches count as 1)"
+
+
 def _dcg(grades: list[int], k: int) -> float:
     """Sums the discounted gain of the first k grades."""
     total = 0.0
@@ -472,6 +484,31 @@ def _grade_chunk(doc: object, item: dict) -> int:
     return int(rr == 1.0)
 
 
+def _query_ndcg(hits: list[object], chunks: list[object], item: dict, k: int) -> float:
+    """Scores one question's ranking against the best ordering of all document chunks."""
+    grades = [_grade_chunk(doc, item) for doc in hits]
+    ideal_grades = [_grade_chunk(doc, item) for doc in chunks]
+    return compute_ndcg(grades, ideal_grades, k)
+
+
+def _ndcg_deltas(questions: list[str], baseline: list[float], candidate: list[float]) -> list[dict[str, object]]:
+    """Lists the nDCG change per question from the baseline to the candidate strategy."""
+    return [
+        {"question": q, "baseline": round(b, 4), "candidate": round(c, 4), "delta": round(c - b, 4)}
+        for q, b, c in zip(questions, baseline, candidate, strict=True)
+    ]
+
+
+def _print_ndcg_deltas(report: dict[str, object]) -> None:
+    """Prints the nDCG change per question, if the report has any."""
+    deltas = report.get("ndcg_deltas")
+    if not deltas:
+        return
+    print("\nnDCG change per question (Static Hybrid -> Adaptive Hybrid + FlashRank):")
+    for row in deltas:
+        print(f"  {row['delta']:+.4f} | {row['question']}")
+
+
 def validate_public_corpus_key(corpus: str | None) -> str | None:
     """Returns ``corpus`` if valid, otherwise raises listing every valid key."""
     if corpus is None or corpus in PUBLIC_BENCHMARK_CORPORA:
@@ -497,7 +534,7 @@ def run_public_benchmark(
     ingestor = DocumentIngestor()
 
     strategy_totals: dict[str, dict[str, object]] = {
-        name: {"ev_hits": 0, "rank1_hits": 0, "mrr_sum": 0.0, "latencies": [], "misses": []}
+        name: {"ev_hits": 0, "rank1_hits": 0, "mrr_sum": 0.0, "ndcg_scores": [], "latencies": [], "misses": []}
         for name in (
             "BM25-Only (Lexical)",
             "Dense-Only (Chroma)",
@@ -559,6 +596,7 @@ def run_public_benchmark(
                         bucket["ev_hits"] += int(ev_hit)
                         bucket["rank1_hits"] += int(rr == 1.0)
                         bucket["mrr_sum"] += rr
+                        bucket["ndcg_scores"].append(_query_ndcg(hits, chunks, item, top_k))
                         bucket["latencies"].append(elapsed_ms)
                         if not ev_hit:
                             bucket["misses"].append({"corpus": corpus_key, "question": q})
@@ -573,6 +611,7 @@ def run_public_benchmark(
                 "evidence_recall": round(bucket["ev_hits"] / total_queries, 4),
                 "rank1_hit_rate": round(bucket["rank1_hits"] / total_queries, 4),
                 "mrr": round(bucket["mrr_sum"] / total_queries, 4),
+                "ndcg": round(sum(bucket["ndcg_scores"]) / total_queries, 4),
                 "avg_latency_ms": round(sum(bucket["latencies"]) / len(bucket["latencies"]), 2),
                 "missed_queries": len(bucket["misses"]),
                 "misses": bucket["misses"],
@@ -581,10 +620,16 @@ def run_public_benchmark(
 
     return {
         "suite": "public",
+        "grading_scale": GRADING_SCALE,
         "top_k": top_k,
         "total_queries": total_queries,
         "corpora": corpus_summaries,
         "results": results,
+        "ndcg_deltas": _ndcg_deltas(
+            [item["question"] for spec in selected.values() for item in spec["queries"]],
+            strategy_totals["Static Hybrid (BM25 + Chroma)"]["ndcg_scores"],
+            strategy_totals["Adaptive Hybrid + FlashRank"]["ndcg_scores"],
+        ),
     }
 
 
@@ -630,13 +675,17 @@ def compare_retrieval_strategies(pdf_path: str, top_k: int = 4) -> dict[str, obj
         "chunks": len(chunks),
         "top_k": top_k,
         "queries": len(benchmark_set),
+        "grading_scale": GRADING_SCALE,
         "results": [],
     }
+
+    ndcg_by_strategy: dict[str, list[float]] = {}
 
     for name, retriever, is_adaptive in strategies:
         ev_hits = 0
         pg_hits = 0
         mrr_sum = 0.0
+        ndcg_scores: list[float] = []
         latencies_ms: list[float] = []
 
         for item in benchmark_set:
@@ -657,7 +706,9 @@ def compare_retrieval_strategies(pdf_path: str, top_k: int = 4) -> dict[str, obj
             ev_hits += int(ev_hit)
             pg_hits += int(pg_hit)
             mrr_sum += rr
+            ndcg_scores.append(_query_ndcg(hits, chunks, item, top_k))
 
+        ndcg_by_strategy[name] = ndcg_scores
         n = len(benchmark_set)
         summary["results"].append(
             {
@@ -665,9 +716,15 @@ def compare_retrieval_strategies(pdf_path: str, top_k: int = 4) -> dict[str, obj
                 "evidence_recall": round(ev_hits / n, 4),
                 "page_hit_rate": round(pg_hits / n, 4),
                 "mrr": round(mrr_sum / n, 4),
+                "ndcg": round(sum(ndcg_scores) / n, 4),
                 "avg_latency_ms": round(sum(latencies_ms) / n, 2),
             }
         )
+    summary["ndcg_deltas"] = _ndcg_deltas(
+        [item["question"] for item in benchmark_set],
+        ndcg_by_strategy["Hybrid (BM25 + Chroma)"],
+        ndcg_by_strategy["Adaptive Hybrid + FlashRank"],
+    )
 
     return summary
 
@@ -828,10 +885,13 @@ def main():
             print(
                 f"  {row['strategy']:30s} | Recall@{args.top_k}: {row['evidence_recall']:.2%} | "
                 f"Rank-1: {row['rank1_hit_rate']:.2%} | MRR@{args.top_k}: {row['mrr']:.4f} | "
+                f"nDCG@{args.top_k}: {row['ndcg']:.4f} | "
                 f"Misses: {row['missed_queries']}/{comp['total_queries']} | Avg Latency: {row['avg_latency_ms']:.2f} ms"
             )
         with open(args.output, "w", encoding="utf-8") as f:
             json.dump(_json_safe(comp), f, indent=2, allow_nan=False)
+        print(f"\nnDCG grading scale: {GRADING_SCALE}")
+        _print_ndcg_deltas(comp)
         print(f"\nPublic benchmark report written to: {args.output}")
         maybe_write_markdown(comp)
         return
@@ -846,10 +906,13 @@ def main():
             print(
                 f"  {row['strategy']:30s} | Evidence Recall@{args.top_k}: {row['evidence_recall']:.2%} | "
                 f"Page Hit@{args.top_k}: {row['page_hit_rate']:.2%} | MRR@{args.top_k}: {row['mrr']:.4f} | "
+                f"nDCG@{args.top_k}: {row['ndcg']:.4f} | "
                 f"Avg Latency: {row['avg_latency_ms']:.2f} ms"
             )
         with open(args.output, "w", encoding="utf-8") as f:
             json.dump(_json_safe(comp), f, indent=2, allow_nan=False)
+        print(f"\nnDCG grading scale: {GRADING_SCALE}")
+        _print_ndcg_deltas(comp)
         print(f"\nComparison report written to: {args.output}")
         maybe_write_markdown(comp)
         return
