@@ -35,7 +35,7 @@ def _wake_app(page) -> None:
                         return
                     except Exception:
                         pass
-         page.wait_for_timeout(2_000)                             
+        page.wait_for_timeout(2_000)                             
 
 
 def _click_button(page, label: str) -> None:
