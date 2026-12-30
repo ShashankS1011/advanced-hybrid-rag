@@ -298,6 +298,10 @@ CUSTOM_CSS = """
 
     /* Button Polish */
     .stButton > button {
+        min-height: 2.5rem;
+        padding: 0.45rem 0.75rem;
+        white-space: normal;
+        overflow: visible;
         border-radius: 8px;
         border: 1px solid rgba(148, 163, 184, 0.22);
         font-size: 0.84rem;

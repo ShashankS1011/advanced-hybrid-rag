@@ -126,6 +126,7 @@ def _render_pdf_page_preview(
     sources: list[dict],
     key_prefix: str,
     evidence_spans: list[dict] | None = None,
+    insufficient_evidence: bool = False,
 ) -> None:
     pdf_by_name = {os.path.basename(p): p for p in doc_paths if str(p).lower().endswith(".pdf") and os.path.isfile(p)}
     if not pdf_by_name or not sources:
@@ -140,7 +141,12 @@ def _render_pdf_page_preview(
             options.append((fname, page, pdf_by_name[fname]))
     if not options:
         return
-    with st.expander(f"Visual PDF Grounding ({len(options)} cited page(s))"):
+    label = (
+        f"Nearest PDF Pages for Inspection ({len(options)} page(s))"
+        if insufficient_evidence
+        else f"Visual PDF Grounding ({len(options)} cited page(s))"
+    )
+    with st.expander(label):
         labels = [f"{fname} — Page {pg}" for fname, pg, _ in options]
         chosen_idx = st.selectbox(
             "Inspect rendered PDF page:",
@@ -230,7 +236,7 @@ def main() -> None:
             """
             <div class="brand-box">
                 <p class="brand-title">Hybrid RAG Studio</p>
-                <p class="brand-subtitle">v1.5.0 | MIT Open Source</p>
+                <p class="brand-subtitle">v1.6.0 | MIT Open Source</p>
             </div>
             """,
             unsafe_allow_html=True,
@@ -737,6 +743,10 @@ def main() -> None:
                             message["sources"],
                             key_prefix=f"hist_{ws_key}_{message_index}",
                             evidence_spans=message.get("evidence_spans"),
+                            insufficient_evidence=(
+                                isinstance(message.get("telemetry"), dict)
+                                and message["telemetry"].get("citation_status") == "insufficient"
+                            ),
                         )
                     if message["role"] == "assistant":
                         with st.expander("Answer tools"):
@@ -1053,6 +1063,7 @@ def main() -> None:
                                 sources_info,
                                 key_prefix=f"live_{ws_key}_{int(req_start * 1000)}",
                                 evidence_spans=citation_check.get("evidence_spans"),
+                                insufficient_evidence=citation_check.get("status") == "insufficient",
                             )
 
                             st.session_state.messages.append(
