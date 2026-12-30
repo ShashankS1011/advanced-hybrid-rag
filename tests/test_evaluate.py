@@ -530,6 +530,7 @@ def test_compare_reports_ndcg_per_strategy(monkeypatch):
     report = compare_retrieval_strategies("report.pdf", top_k=2)
 
     assert [row["ndcg"] for row in report["results"]] == pytest.approx([0.1310, 0.7098, 1.0], abs=1e-4)
+    assert report["ndcg_deltas"] == [{"question": "Q?", "baseline": 0.7098, "candidate": 1.0, "delta": 0.2902}]
 
 
 def test_markdown_report_shows_grading_scale_once():

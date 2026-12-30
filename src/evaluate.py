@@ -485,6 +485,14 @@ def _query_ndcg(hits: list[object], chunks: list[object], item: dict, k: int) ->
     return compute_ndcg(grades, ideal_grades, k)
 
 
+def _ndcg_deltas(questions: list[str], baseline: list[float], candidate: list[float]) -> list[dict[str, object]]:
+    """Lists the nDCG change per question from the baseline to the candidate strategy."""
+    return [
+        {"question": q, "baseline": round(b, 4), "candidate": round(c, 4), "delta": round(c - b, 4)}
+        for q, b, c in zip(questions, baseline, candidate, strict=True)
+    ]
+
+
 def validate_public_corpus_key(corpus: str | None) -> str | None:
     """Returns ``corpus`` if valid, otherwise raises listing every valid key."""
     if corpus is None or corpus in PUBLIC_BENCHMARK_CORPORA:
@@ -650,6 +658,8 @@ def compare_retrieval_strategies(pdf_path: str, top_k: int = 4) -> dict[str, obj
         "results": [],
     }
 
+    ndcg_by_strategy: dict[str, list[float]] = {}
+
     for name, retriever, is_adaptive in strategies:
         ev_hits = 0
         pg_hits = 0
@@ -677,6 +687,7 @@ def compare_retrieval_strategies(pdf_path: str, top_k: int = 4) -> dict[str, obj
             mrr_sum += rr
             ndcg_scores.append(_query_ndcg(hits, chunks, item, top_k))
 
+        ndcg_by_strategy[name] = ndcg_scores
         n = len(benchmark_set)
         summary["results"].append(
             {
@@ -688,6 +699,11 @@ def compare_retrieval_strategies(pdf_path: str, top_k: int = 4) -> dict[str, obj
                 "avg_latency_ms": round(sum(latencies_ms) / n, 2),
             }
         )
+    summary["ndcg_deltas"] = _ndcg_deltas(
+        [item["question"] for item in benchmark_set],
+        ndcg_by_strategy["Hybrid (BM25 + Chroma)"],
+        ndcg_by_strategy["Adaptive Hybrid + FlashRank"],
+    )
 
     return summary
 
