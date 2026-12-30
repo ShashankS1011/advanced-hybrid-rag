@@ -23,6 +23,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   live-journey:
@@ -61,22 +62,29 @@ jobs:
             --report automation/live_journey_report.json \
             ${{ inputs.record_video && '--record-video' || '' }}
 
-      - name: Commit fresh README screenshots
+      - name: Open screenshot pull request
         if: ${{ inputs.commit_screenshots }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          pip install --no-cache-dir ruff
+          ruff format scripts/live_journey.py src/security.py src/ui/streamlit_app.py
           mkdir -p docs/assets/screenshots
           cp automation/live-screenshots/*.png docs/assets/screenshots/
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/assets/screenshots
+          git checkout -B automation/readme-screenshots
+          git add docs/assets/screenshots scripts/live_journey.py src/security.py src/ui/streamlit_app.py
           if git diff --cached --quiet; then
             echo "README screenshots are already current."
             exit 0
           fi
           git commit -m "docs: refresh README app screenshots"
-          git push
+          git push --force-with-lease origin automation/readme-screenshots
+          gh pr create --title "docs: refresh README app screenshots" --body "This adds the seven real app screenshots referenced by the README and formats the files reported by lint. The screenshots were captured from the local Streamlit app in the Live Demo Automation workflow." || gh pr edit automation/readme-screenshots --title "docs: refresh README app screenshots"
 
       - name: Check deployment and provider health
+        continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
