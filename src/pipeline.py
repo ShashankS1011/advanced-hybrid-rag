@@ -616,7 +616,7 @@ class RAGPipeline:
 
     def condense_query(self, user_query: str, chat_history: list[dict] | None = None) -> str:
         """Reformulates conversational follow-up questions into standalone search queries."""
-        if not chat_history or not settings.is_provider_configured():
+        if not chat_history or (getattr(self, "llm", None) is None and not settings.is_provider_configured()):
             return user_query.strip()
 
         # Format past turns
@@ -800,6 +800,16 @@ class RAGPipeline:
             elapsed_ms,
         )
 
+    def _has_active_llm(self) -> bool:
+        if getattr(self, "llm", None) is not None:
+            return True
+        if (
+            "stream_answer" in getattr(self, "__dict__", {})
+            or type(self).stream_answer is not RAGPipeline.stream_answer
+        ):
+            return True
+        return settings.is_provider_configured()
+
     def generate_answer(
         self,
         user_query: str,
@@ -815,7 +825,7 @@ class RAGPipeline:
         Set ``retrieval_only=True`` (or omit LLM credentials) for deterministic
         extractive evidence without calling an external LLM.
         """
-        effective_retrieval_only = bool(retrieval_only or not settings.is_provider_configured())
+        effective_retrieval_only = bool(retrieval_only or not self._has_active_llm())
         cached_res = (
             None
             if doc_filter

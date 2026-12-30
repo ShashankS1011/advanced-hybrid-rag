@@ -623,6 +623,16 @@ def _retrieval_overrides(diversity_weight: float | None) -> dict[str, float]:
     return {} if diversity_weight is None else {"diversity_weight": diversity_weight}
 
 
+def _pipeline_has_llm(pipeline: object) -> bool:
+    if getattr(pipeline, "llm", None) is not None:
+        return True
+    if "stream_answer" in getattr(pipeline, "__dict__", {}):
+        return True
+    if isinstance(pipeline, RAGPipeline) and type(pipeline).stream_answer is not RAGPipeline.stream_answer:
+        return True
+    return settings.is_provider_configured()
+
+
 def _run_scoped_query_sync(
     pipeline: RAGPipeline,
     question: str,
@@ -632,7 +642,7 @@ def _run_scoped_query_sync(
     retrieval_only: bool = False,
 ) -> dict[str, Any]:
     overrides = _retrieval_overrides(diversity_weight)
-    effective_ro = bool(retrieval_only or not settings.is_provider_configured())
+    effective_ro = bool(retrieval_only or not _pipeline_has_llm(pipeline))
     if not source_files:
         if retrieval_only:
             return pipeline.generate_answer(question, history_dicts, retrieval_only=True, **overrides)
@@ -846,7 +856,7 @@ async def stream_document_query(req: QueryRequest):
     async def event_generator():
         streamed_parts: list[str] = []
         try:
-            use_retrieval_only = bool(req.retrieval_only or not settings.is_provider_configured())
+            use_retrieval_only = bool(req.retrieval_only or not _pipeline_has_llm(pipeline))
             if use_retrieval_only:
                 ro_text = format_retrieval_only_answer(req.question, retrieved_docs)
                 streamed_parts.append(ro_text)
