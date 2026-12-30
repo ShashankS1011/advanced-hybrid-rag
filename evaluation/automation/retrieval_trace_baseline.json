@@ -1,0 +1,135 @@
+[
+  {
+    "question": "What control-plane availability SLA and p99 read latency target does NebulaCloud guarantee?",
+    "bm25_order": [
+      0,
+      4,
+      3,
+      2,
+      1
+    ],
+    "lexical_order": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "fused_order": [
+      0,
+      4,
+      1,
+      3,
+      2
+    ],
+    "lexical_scores": [
+      0.9,
+      0.1,
+      0.1,
+      0.1,
+      0.0
+    ],
+    "pages": [
+      1,
+      2,
+      2,
+      3,
+      4
+    ],
+    "files": [
+      "cloud_architecture_handbook.pdf",
+      "cloud_architecture_handbook.pdf",
+      "cloud_architecture_handbook.pdf",
+      "cloud_architecture_handbook.pdf",
+      "cloud_architecture_handbook.pdf"
+    ]
+  },
+  {
+    "question": "What are the Hot NVMe, Warm Object, and Cold Archive storage rates per GB-month?",
+    "bm25_order": [
+      2,
+      1,
+      3,
+      0,
+      4
+    ],
+    "lexical_order": [
+      1,
+      2,
+      0,
+      3,
+      4
+    ],
+    "fused_order": [
+      2,
+      1,
+      3,
+      0,
+      4
+    ],
+    "lexical_scores": [
+      0.0,
+      0.7,
+      0.7,
+      0.0,
+      0.0
+    ],
+    "pages": [
+      1,
+      2,
+      2,
+      3,
+      4
+    ],
+    "files": [
+      "cloud_architecture_handbook.pdf",
+      "cloud_architecture_handbook.pdf",
+      "cloud_architecture_handbook.pdf",
+      "cloud_architecture_handbook.pdf",
+      "cloud_architecture_handbook.pdf"
+    ]
+  },
+  {
+    "question": "What are the primary operational risks and mitigation POs identified for FY2026?",
+    "bm25_order": [
+      4,
+      3,
+      0
+    ],
+    "lexical_order": [
+      4,
+      0,
+      1,
+      2,
+      3
+    ],
+    "fused_order": [
+      4,
+      0,
+      3,
+      1,
+      2
+    ],
+    "lexical_scores": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.6
+    ],
+    "pages": [
+      1,
+      2,
+      2,
+      3,
+      4
+    ],
+    "files": [
+      "cloud_architecture_handbook.pdf",
+      "cloud_architecture_handbook.pdf",
+      "cloud_architecture_handbook.pdf",
+      "cloud_architecture_handbook.pdf",
+      "cloud_architecture_handbook.pdf"
+    ]
+  }
+]
