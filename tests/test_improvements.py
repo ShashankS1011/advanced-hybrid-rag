@@ -2,6 +2,7 @@ import json
 from unittest.mock import MagicMock
 
 import pytest
+from langchain_core.documents import Document
 
 from src.ingest import DocumentIngestor
 from src.pipeline import QueryCache, RAGPipeline, decompose_query, verify_answer_citations
@@ -766,6 +767,12 @@ def test_ingestion_error_raised_on_invalid_inputs(tmp_path):
     bad_docx.write_bytes(b"not a zip")
     with pytest.raises(IngestionError, match="Failed to parse document"):
         DocumentIngestor().load_document(str(bad_docx))
+
+
+def test_chunk_text_whitespace_only_returns_no_chunks():
+    chunker = DocumentIngestor(chunk_size=100, chunk_overlap=20)
+    for text in ("   ", "\n\n\n", " \t \r\n "):
+        assert chunker.chunk_documents([Document(page_content=text)]) == []
 
 
 def test_active_model_name_trims_configured_spaces(monkeypatch):
