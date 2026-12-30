@@ -22,6 +22,11 @@
 | Stale Issue Reminder | Weekly | Marks inactive unassigned issues stale and comments once, never closes anything |
 | Stale Assigned Issue Follow-Up | Weekly | Nudges inactive assignees and releases stale assignments |
 | Workflow Failure Issues | Scheduled workflow failure | Opens or updates one tracking issue per failing scheduled workflow |
+| Automation Suite | Relevant push, pull request, weekly | Runs corpus, retrieval trace, citation, upload safety, secret canary, state, parity, cache, corruption, release asset, and shadow tuner checks |
+| Live Demo Automation | Weekly and manual | Records desktop and mobile journeys, keyboard accessibility, deployment versions, provider health, and fresh screenshots |
+| Contributor Operations | Weekly and manual | Reports waiting assignment requests, beginner issue supply, and provider model changes |
+| Shadow Retrieval Tuner | Weekly and manual | Tunes retrieval weights offline and uploads a guardrail report |
+| Release Asset Verifier | Release published and manual | Verifies release assets and clean wheel installation across Python versions |
 
 ## Notes
 
@@ -44,3 +49,5 @@ under Rules, then Rulesets, targeting the default branch:
 3. Require branches to be up to date before merging.
 4. Block force pushes and branch deletion.
 5. Allow the owner bypass only for urgent fixes.
+
+See [Automation Suite](automation-suite.md) for all 20 automations, commands, and safety defaults.
