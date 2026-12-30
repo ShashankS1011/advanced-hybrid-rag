@@ -143,10 +143,11 @@ class _MarkupRedactor(HTMLParser):
         line, column = self.getpos()
         return self._line_starts[line - 1] + column
 
-    def _tag_end(self, start: int) -> int:
+    def _tag_end(self, start: int, text: str | None = None) -> int:
+        text = self._text if text is None else text
         quote = ""
-        for index in range(start, len(self._text)):
-            char = self._text[index]
+        for index in range(start, len(text)):
+            char = text[index]
             if quote:
                 if char == quote:
                     quote = ""
@@ -154,7 +155,7 @@ class _MarkupRedactor(HTMLParser):
                 quote = char
             elif char == ">":
                 return index + 1
-        return len(self._text)
+        return len(text)
 
     def handle_starttag(
         self, tag: str, attrs: list[tuple[str, str | None]]
@@ -188,12 +189,15 @@ class _MarkupRedactor(HTMLParser):
         # The parser only recognizes plain closing tags. Script and style
         # closing tags may carry stray attributes, so recognize those here
         # and let the parser handle every other closing tag.
-        end = self._tag_end(i)
-        parts = self._text[i + 2 : end].strip().split(None, 1)
+        # The parser index is relative to its remaining buffer, which is a
+        # suffix of the retrieved text, so map it back to that text.
+        buffer = self.rawdata
+        end = self._tag_end(i, buffer)
+        parts = buffer[i + 2 : end].strip().split(None, 1)
         tag = parts[0].rstrip("/>").lower() if parts else ""
         if tag not in self._REDACTED_TAGS:
             return super().parse_endtag(i)
-        self.handle_endtag(tag, i)
+        self.handle_endtag(tag, len(self._text) - len(buffer) + i)
         if self.cdata_elem == tag:
             self.set_cdata_mode("")
         return end
