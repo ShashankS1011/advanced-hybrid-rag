@@ -16,6 +16,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from src.config import settings
 from src.exceptions import IngestionError
+from src.security import sanitize_retrieved_context
 from src.utils import time_execution
 
 logger = logging.getLogger(__name__)
@@ -804,7 +805,9 @@ class DocumentIngestor:
                 logger.info("Skipping duplicate document %s (hash: %s)", fp, doc_hash)
                 continue
             seen_hashes.add(doc_hash)
-            all_docs.extend(self.load_document(fp))
+            for document in self.load_document(fp):
+                document.page_content = sanitize_retrieved_context(document.page_content)
+                all_docs.append(document)
         return all_docs
 
     def _split_text_preserving_tables(self, text: str) -> list[str]:
@@ -863,7 +866,7 @@ class DocumentIngestor:
         chunks: list[Document] = []
         for doc in documents:
             base_meta = dict(doc.metadata or {})
-            pieces = self._split_text_preserving_tables(doc.page_content or "")
+            pieces = self._split_text_preserving_tables(sanitize_retrieved_context(doc.page_content or ""))
             for piece in pieces:
                 if piece.strip():
                     chunks.append(Document(page_content=piece, metadata=dict(base_meta)))

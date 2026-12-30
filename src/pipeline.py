@@ -569,19 +569,22 @@ def format_retrieval_only_answer(
 
     if not support["supported"]:
         lines = [
-            "**I could not find enough evidence in the document to answer that question.**",
+            "**I could not find a clear answer in this document.**",
             "",
-            "The nearest passages are shown below for inspection. They do not verify an answer.",
+            "The closest matching text is below. It does not prove an answer.",
         ]
         for page, source_file, score, excerpt, _segment_score in prepared[:3]:
-            score_tag = f" · relevance {score:.3f}" if score is not None else ""
-            lines.append(f"- Nearest passage from `{source_file}`, page {page}{score_tag}: {excerpt}")
+            score_tag = f" · match {score:.3f}" if score is not None else ""
+            lines.append(f"- Closest match in `{source_file}`, page {page}{score_tag}: {excerpt}")
         return "\n".join(lines)
 
-    header = notice.strip() if notice else "Evidence found in the document:"
+    header = notice.strip() if notice else "What the document says:"
     lines = [f"**{header}**", ""]
-    for page, source_file, score, excerpt, _segment_score in prepared:
-        score_tag = f" · relevance {score:.3f}" if score is not None else ""
+    best_segment_score = max((item[4] for item in prepared), default=0.0)
+    segment_floor = max(0.34, best_segment_score * 0.55)
+    cited = [item for item in prepared if item[4] >= segment_floor] or prepared[:1]
+    for page, source_file, score, excerpt, _segment_score in cited:
+        score_tag = f" · match {score:.3f}" if score is not None else ""
         lines.append(f"- [Page {page}] (`{source_file}`{score_tag}): {excerpt}")
     return "\n".join(lines)
 
@@ -1111,7 +1114,7 @@ class RAGPipeline:
                 "evidence_support": support,
             }
         elif effective_retrieval_only:
-            notice = "Evidence found in the document:"
+            notice = "What the document says:"
             res = {
                 "answer": format_retrieval_only_answer(user_query, retrieved_docs, notice=notice),
                 "sources": sources,

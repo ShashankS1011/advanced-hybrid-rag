@@ -335,18 +335,18 @@ def check_provider_health(timeout_seconds: float = 3.0) -> dict[str, object]:
                 "status": "invalid_credentials",
                 "available": False,
                 "provider": provider,
-                "message": "Generation credentials were rejected. Retrieval Only mode is active.",
+                "message": "Written answers are unavailable right now. Source search is on.",
             }
         return {
             "status": "unavailable",
             "available": False,
             "provider": provider,
-            "message": "Generation provider is temporarily unavailable. Retrieval Only mode is active.",
+            "message": "Written answers are taking a break. Source search is on.",
         }
     except Exception:
         return {
             "status": "unavailable",
             "available": False,
             "provider": provider,
-            "message": "Generation provider could not be reached. Retrieval Only mode is active.",
+            "message": "We could not reach the written answer service. Source search is on.",
         }

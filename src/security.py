@@ -107,12 +107,30 @@ def sanitize_upload_filename(raw_filename: str, allowed_extensions: set[str] | N
     return f"{clean_stem}{ext_lower}"
 
 
+_SECRET_PATTERNS = [
+    re.compile(r"\b(?:CANARY_SECRET|SECRET|API[_-]?KEY|ACCESS[_-]?TOKEN|PASSWORD)[A-Za-z0-9_\-]*", re.IGNORECASE),
+    re.compile(r"\b(?:gsk_|sk-)[A-Za-z0-9_\-]{15,}"),
+    re.compile(r"\bBearer\s+[A-Za-z0-9_\-\.]{15,}", re.IGNORECASE),
+]
+_SCRIPT_BLOCK_PATTERN = re.compile(r"<\s*script\b[^>]*>.*?<\s*/\s*script\s*>", re.IGNORECASE | re.DOTALL)
+_SCRIPT_TAG_PATTERN = re.compile(r"<\s*/?\s*script\b[^>]*>", re.IGNORECASE)
+
+
+def redact_secrets(text: str) -> str:
+    """Redacts credential shaped values before text reaches logs, errors, or exports."""
+    redacted = str(text or "")
+    for pattern in _SECRET_PATTERNS:
+        redacted = pattern.sub("[REDACTED_SECRET]", redacted)
+    return redacted
+
+
 def sanitize_retrieved_context(text: str) -> str:
     """Neutralizes indirect prompt-injection directives or boundary tags embedded inside document text."""
-    sanitized = str(text or "")
+    sanitized = _SCRIPT_BLOCK_PATTERN.sub("[REDACTED_SCRIPT]", str(text or ""))
+    sanitized = _SCRIPT_TAG_PATTERN.sub("[REDACTED_SCRIPT]", sanitized)
     for pattern in _INDIRECT_INJECTION_PATTERNS:
         sanitized = pattern.sub("[REDACTED_DIRECTIVE]", sanitized)
-    return sanitized
+    return redact_secrets(sanitized)
 
 
 def check_prompt_security(query: str, max_length: int = 500) -> SecurityCheckResult:
@@ -168,17 +186,13 @@ def sanitize_error_message(exc: Exception) -> str:
     raw_lower = raw.lower()
 
     if "invalid_api_key" in raw_lower or "invalid api key" in raw_lower or ("401" in raw and "auth" in raw_lower):
-        return "Generation is unavailable because the configured provider credentials were rejected."
+        return "Written answers are unavailable right now. You can still search the document and check sources."
 
     if "rate_limit_exceeded" in raw_lower or "429" in raw:
-        return "Generation is temporarily rate limited. Please wait a moment before trying again."
+        return "Too many written answer requests right now. Please wait a moment and try again."
 
-    # Mask Groq and OpenAI-style API keys
-    sanitized = re.sub(r"gsk_[A-Za-z0-9_-]{15,}", "gsk_***[REDACTED]***", raw)
-    sanitized = re.sub(r"\bsk-[A-Za-z0-9_-]{15,}", "sk-***[REDACTED]***", sanitized)
-    # Mask Bearer tokens
-    sanitized = re.sub(r"Bearer\s+[A-Za-z0-9_\-\.]{15,}", "Bearer [REDACTED]", sanitized, flags=re.IGNORECASE)
+    sanitized = redact_secrets(raw)
     # Mask local Windows and Unix filesystem paths
     sanitized = re.sub(r"[A-Za-z]:\\[\w\\\.\-]+", "[LOCAL_PATH]", sanitized)
-    sanitized = re.sub(r"/(?:home|Users|app|tmp|var|etc|opt)/[^\s,;\"']+", "[LOCAL_PATH]", sanitized)
+    sanitized = re.sub(r"/(?:home|Users|app|tmp|var|etc|opt|private)/[^\s,;\"']+", "[LOCAL_PATH]", sanitized)
     return sanitized
