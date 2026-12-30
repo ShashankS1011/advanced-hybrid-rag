@@ -7,7 +7,6 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![PyPI version](https://img.shields.io/pypi/v/advanced-hybrid-rag)](https://pypi.org/project/advanced-hybrid-rag/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Contributors](https://img.shields.io/github/contributors/ShashankS1011/advanced-hybrid-rag?color=10b981)](https://github.com/ShashankS1011/advanced-hybrid-rag/graphs/contributors)
 [![Good First Issues](https://img.shields.io/github/issues/ShashankS1011/advanced-hybrid-rag/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/ShashankS1011/advanced-hybrid-rag/issues?q=is%3Aopen+label%3A%22good+first+issue%22)
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://shashanks1011-advanced-hybrid-rag-app-sofcpx.streamlit.app/)
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ShashankS1011/advanced-hybrid-rag/blob/main/notebooks/benchmark_colab.ipynb)
@@ -31,6 +30,26 @@ Try the live hosted UI or deploy your own private copy on Streamlit Community Cl
 It preloads `data/cloud_architecture_handbook.pdf` alongside 14 diverse sample files spanning all 11 supported formats (`.pdf`, `.md`, `.txt`, `.docx`, `.xlsx`, `.html`, `.htm`, `.json`, `.jsonl`, `.csv`, `.tsv`), or lets you upload your own documents directly in the sidebar. Need a free no-card GPU/RAM host? Open [`notebooks/live_app_colab.ipynb`](notebooks/live_app_colab.ipynb) to run the live Streamlit UI, FastAPI server, and local **Ollama** right inside Google Colab. For Streamlit Cloud deployments, set `GROQ_API_KEY` or your Cloudflare proxy URL in **App Settings > Secrets**.
 
 ---
+
+## App Screenshots
+
+| Guided home | Sidebar and settings |
+| --- | --- |
+| ![Guided home with starter questions](docs/assets/screenshots/01-guided-home.png) | ![Sidebar settings and honest provider status](docs/assets/screenshots/02-sidebar-settings.png) |
+
+| SLA evidence | PDF grounding |
+| --- | --- |
+| ![SLA evidence with verified citation](docs/assets/screenshots/03-sla-evidence.png) | ![Highlighted PDF grounding](docs/assets/screenshots/04-pdf-grounding.png) |
+
+| Honest abstention | Mobile home |
+| --- | --- |
+| ![Abstention for an unanswerable question](docs/assets/screenshots/05-abstention.png) | ![Mobile guided home](docs/assets/screenshots/06-mobile-home.png) |
+
+![Mobile evidence view](docs/assets/screenshots/07-mobile-evidence.png)
+
+---
+
+The repository also runs a 20 automation suite for live journey recording, deployment version checks, provider health, corpus contracts, retrieval traces, citation grounding, upload safety, secret leakage, accessibility, release assets, contributor operations, and shadow retrieval tuning. See [`docs/automation-suite.md`](docs/automation-suite.md).
 
 ## Architecture
 
