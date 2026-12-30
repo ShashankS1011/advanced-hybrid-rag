@@ -1,6 +1,6 @@
 # Advanced Production Hybrid RAG Engine
 
-> Production Hybrid RAG engine combining table-aware multi-format ingestion, compound-token BM25 + isolated ChromaDB retrieval, query-adaptive RRF/cross-encoder fusion (FlashRank), sentence-level citation verification, and Groq/Ollama streaming via Python SDK, CLI, Streamlit UI, and FastAPI SSE API.
+> Production Hybrid RAG engine combining table-aware multi-format ingestion, compound-token BM25 + isolated ChromaDB retrieval, query-adaptive RRF/cross-encoder fusion (FlashRank), sentence-level citation verification, weak evidence abstention, highlighted PDF grounding, and Groq/Ollama streaming via Python SDK, CLI, Streamlit UI, and FastAPI SSE API.
 
 ## Documentation & Entry Points
 - [Live Documentation Site](https://shashanks1011.github.io/advanced-hybrid-rag/): Quickstart, architecture diagram, and benchmarks.
@@ -28,7 +28,7 @@
 - `hybrid-rag serve` — Start the FastAPI REST & SSE server (`:8000`)
 - `hybrid-rag query <docs...> -q "<question>" [--filter-files ...] [--json]`
 - `hybrid-rag eval --suite public --top-k 4 --output report.json`
-- `hybrid-rag-eval --pdf data/financial_report.pdf --questions custom_qa.json --output report.json`
+- `hybrid-rag-eval --pdf data/cloud_architecture_handbook.pdf --questions custom_qa.json --output report.json`
 
 ## Key FastAPI Endpoints (`src/api.py`)
 - `GET /health`, `GET /health/liveness`, `GET /health/readiness`, `GET /metrics` (JSON or Prometheus)

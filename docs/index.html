@@ -160,7 +160,7 @@
       </div>
       <div class="card">
         <h3>Faithfulness &amp; Security</h3>
-        <p>Sentence-level hallucination checks, `[Page X]` citation audit, constant-time API auth, RPM rate limits, and sanitized error handling.</p>
+        <p>Provider health checks, explicit abstention for weak evidence, matched citation spans, highlighted PDF grounding, API auth, rate limits, and sanitized errors.</p>
       </div>
     </div>
 
@@ -175,8 +175,8 @@ hybrid-rag ui --port 8501
 
 # 2. Python SDK
 from hybrid_rag import RAGPipeline
-pipe = RAGPipeline("data/financial_report.pdf")
-res = pipe.generate_answer("What was Q4 2025 revenue?")
+pipe = RAGPipeline("data/cloud_architecture_handbook.pdf")
+res = pipe.generate_answer("What SLA and p99 latency target does NebulaCloud guarantee?")
 
 # 3. Prebuilt GHCR image or zero-key offline Ollama Compose stack
 docker pull ghcr.io/shashanks1011/advanced-hybrid-rag:latest
