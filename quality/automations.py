@@ -408,7 +408,7 @@ def check_cross_surface_parity() -> AutomationResult:
     passed = (
         RAGPipeline is not None
         and all("99.95%" in text and "[Page 1]" in text for text in surfaces.values())
-        and "could not find enough evidence" in abstention
+        and "could not find a clear answer" in abstention
     )
     return _result(
         "cross_surface_parity_checker",
@@ -416,7 +416,7 @@ def check_cross_surface_parity() -> AutomationResult:
         "SDK, CLI, API, MCP, and Streamlit share the same evidence and abstention contract.",
         surfaces=sorted(surfaces),
         answer_has_sla="99.95%" in sdk_answer,
-        abstention_ok="could not find enough evidence" in abstention,
+        abstention_ok="could not find a clear answer" in abstention,
     )
 
 
