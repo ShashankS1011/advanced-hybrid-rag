@@ -26,12 +26,12 @@ def _wake_app(page) -> None:
     for _ in range(15):
         if page.get_by_text("Ask a question").count():
             return
-        for label in ("Yes, get this app back up", "Wake up", "Get this app back up"):
-                    button = page.get_by_role("button", name=re.compile(re.escape(label), re.IGNORECASE))
-                    if button.count():
-                        try:
-                            button.first.click(timeout=5_000)
-                            page.wait_for_timeout(5_000)
+    for label in ("Yes, get this app back up", "Wake up", "Get this app back up"):
+                button = page.get_by_role("button", name=re.compile(re.escape(label), re.IGNORECASE))
+                if button.count():
+                    try:
+                        button.first.click(timeout=5_000)
+                        page.wait_for_timeout(5_000)
                     return
                     except Exception:
                         pass
