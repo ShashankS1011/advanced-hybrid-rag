@@ -172,6 +172,12 @@ class _MarkupRedactor(HTMLParser):
         self.handle_starttag(tag, attrs)
 
     def set_cdata_mode(self, elem: str | None, escapable: bool = False) -> None:
+        if not elem:
+            # Clear raw text mode directly. Passing an empty value to the
+            # parser leaves it looking for a closing tag that never comes.
+            self.cdata_elem = None
+            self.interesting = re.compile(r"[&<]")
+            return
         try:
             super().set_cdata_mode(elem, escapable)  # type: ignore[call-arg]
         except TypeError:
