@@ -56,42 +56,10 @@ def _keyboard_accessibility(page) -> dict[str, object]:
     focused = []
     for _ in range(12):
         page.keyboard.press("Tab")
-        focused.append(
-            page.evaluate(
-                """() => {
-                    const el = document.activeElement;
-                    if (!el) return {tag: null, label: null, outline: null};
-                    const style = window.getComputedStyle(el);
-                    return {
-                        tag: el.tagName,
-                        label: el.getAttribute('aria-label') || el.innerText || el.getAttribute('placeholder') || '',
-                        outline: style.outlineStyle,
-                        outlineWidth: style.outlineWidth,
-                        color: style.color,
-                        background: style.backgroundColor
-                    };
-                }"""
-            )
-        )
-    labels = page.evaluate(
-        """() => Array.from(document.querySelectorAll('button, input, select, textarea'))
-            .map(el => el.getAttribute('aria-label') || el.innerText || el.getAttribute('placeholder') || '')
-            .filter(Boolean)
-            .slice(0, 80)"""
-    )
-    contrast = page.evaluate(
-        """() => {
-            const body = window.getComputedStyle(document.body);
-            return {color: body.color, background: body.backgroundColor};
-        }"""
-    )
-    return {
-        "focus_path": focused,
-        "focus_visible": any(item.get("outline") not in {None, "none"} for item in focused),
-        "labels": labels,
-        "label_count": len(labels),
-        "contrast": contrast,
-    }
+        focused.append(page.evaluate("""() => { const el = document.activeElement; if (!el) return {tag: null, label: null, outline: null}; const style = window.getComputedStyle(el); return {tag: el.tagName, label: el.getAttribute('aria-label') || el.innerText || el.getAttribute('placeholder') || '', outline: style.outlineStyle, outlineWidth: style.outlineWidth, color: style.color, background: style.backgroundColor}; }"""))
+    labels = page.evaluate("""() => Array.from(document.querySelectorAll('button, input, select, textarea')).map(el => el.getAttribute('aria-label') || el.innerText || el.getAttribute('placeholder') || '').filter(Boolean).slice(0, 80)""")
+    contrast = page.evaluate("""() => { const body = window.getComputedStyle(document.body); return {color: body.color, background: body.backgroundColor}; }""")
+    return {"focus_path": focused, "focus_visible": any(item.get("outline") not in {None, "none"} for item in focused), "labels": labels, "label_count": len(labels), "contrast": contrast}
 
 
 def run(url: str, output_dir: Path, report_path: Path, record_video: bool = False) -> dict[str, object]:
@@ -134,6 +102,10 @@ def run(url: str, output_dir: Path, report_path: Path, record_video: bool = Fals
             except Exception:
                 pass
         screenshots.append(_screenshot(page, output_dir, "02-sidebar-settings.png"))
+        _click_button(page, "Question with no answer")
+        _wait_for_text(page, "could not find a clear answer")
+        checks["abstention"] = True
+        screenshots.append(_screenshot(page, output_dir, "05-abstention.png"))
         _click_button(page, "Service promise and speed")
         _wait_for_text(page, "99.95%")
         _wait_for_text(page, "180 ms")
@@ -147,10 +119,6 @@ def run(url: str, output_dir: Path, report_path: Path, record_video: bool = Fals
             screenshots.append(_screenshot(page, output_dir, "04-pdf-grounding.png"))
         else:
             checks["pdf_grounding_opened"] = False
-        _click_button(page, "Question with no answer")
-        _wait_for_text(page, "could not find a clear answer")
-        checks["abstention"] = True
-        screenshots.append(_screenshot(page, output_dir, "05-abstention.png"))
         body_text = page.locator("body").inner_text(timeout=30_000)
         checks["export_enabled"] = "Export" in body_text
         checks["session_usage_visible"] = bool(re.search(r"\d+\s*/\s*25", body_text))
@@ -179,24 +147,7 @@ def run(url: str, output_dir: Path, report_path: Path, record_video: bool = Fals
         mobile.close()
         context.close()
         browser.close()
-    report = {
-        "url": url,
-        "checks": checks,
-        "screenshots": screenshots,
-        "passed": all(
-            checks.get(key) is True
-            for key in (
-                "guided_home",
-                "sla_evidence",
-                "abstention",
-                "export_enabled",
-                "clear_confirmation",
-                "undo_available",
-                "undo_restored",
-                "mobile_journey",
-            )
-        ),
-    }
+    report = {"url": url, "checks": checks, "screenshots": screenshots, "passed": all(checks.get(key) is True for key in ("guided_home", "sla_evidence", "abstention", "export_enabled", "clear_confirmation", "undo_available", "undo_restored", "mobile_journey"))}
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     return report
