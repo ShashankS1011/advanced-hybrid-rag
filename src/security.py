@@ -9,7 +9,6 @@ Provides:
 """
 
 import hashlib
-import hmac
 import os
 import re
 import secrets
@@ -228,7 +227,8 @@ class _MarkupRedactor(HTMLParser):
         return "".join(pieces)
 
 
-_FINGERPRINT_KEY = secrets.token_bytes(32)
+_FINGERPRINT_SALT = secrets.token_bytes(32)
+_FINGERPRINT_ITERATIONS = 200_000
 
 
 def credential_fingerprint(credential: str | None) -> str:
@@ -236,18 +236,22 @@ def credential_fingerprint(credential: str | None) -> str:
 
     The value only tells call sites whether the credential changed, for
     cache keys and session state. It is never used to authenticate anyone
-    and it is never stored beyond the process. A plain digest of a
-    credential would let anyone holding the digest test guesses offline,
-    so the digest is keyed with a random key generated for this process
-    that never leaves memory. A leaked fingerprint therefore cannot be
-    used to confirm a guessed credential, and a slow password hash is
-    not needed because nothing here verifies a password.
+    and it is never stored beyond the process. The fingerprint is
+    derived with PBKDF2 and a random salt generated for this process
+    that never leaves memory, so a leaked fingerprint cannot be used
+    to test guessed credentials without paying the derivation cost
+    for every guess and knowing the salt.
     """
     if not credential:
         return ""
-    return hmac.new(
-        _FINGERPRINT_KEY, credential.encode("utf-8"), hashlib.sha256
-    ).hexdigest()[:32]
+    digest = hashlib.pbkdf2_hmac(
+        "sha256",
+        credential.encode("utf-8"),
+        _FINGERPRINT_SALT,
+        _FINGERPRINT_ITERATIONS,
+        dklen=16,
+    )
+    return digest.hex()
 
 
 def redact_secrets(text: str) -> str:
