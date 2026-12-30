@@ -45,8 +45,6 @@ jobs:
           python -m playwright install --with-deps chromium
 
       - name: Record live journey
-        env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
         run: |
           pip install --no-cache-dir -r requirements.txt
           mkdir -p automation/live-screenshots
@@ -63,18 +61,6 @@ jobs:
             --report automation/live_journey_report.json \
             ${{ inputs.record_video && '--record-video' || '' }}
 
-      - name: Check deployment and provider health
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-        run: |
-          pip install --no-cache-dir -r requirements.txt
-          python scripts/run_automations.py \
-            --only deployment_version_sentinel provider_credential_health_sentinel demo_media_refresher \
-            --deployment \
-            --model-watch \
-            --output automation/live-report.json
-
       - name: Commit fresh README screenshots
         if: ${{ inputs.commit_screenshots }}
         run: |
@@ -89,6 +75,18 @@ jobs:
           fi
           git commit -m "docs: refresh README app screenshots"
           git push
+
+      - name: Check deployment and provider health
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: |
+          pip install --no-cache-dir -r requirements.txt
+          python scripts/run_automations.py \
+            --only deployment_version_sentinel provider_credential_health_sentinel demo_media_refresher \
+            --deployment \
+            --model-watch \
+            --output automation/live-report.json
 
       - name: Upload live journey evidence
         if: always()
