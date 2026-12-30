@@ -32,10 +32,10 @@ def _wake_app(page) -> None:
                         try:
                             button.first.click(timeout=5_000)
                             page.wait_for_timeout(5_000)
-                                return
+                    return
                     except Exception:
                         pass
-               page.wait_for_timeout(2_000)                             
+        page.wait_for_timeout(2_000)                             
 
 
 def _click_button(page, label: str) -> None:
