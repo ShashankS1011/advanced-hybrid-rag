@@ -848,3 +848,119 @@ def test_openai_compatible_headers_add_authorization_only_with_api_key():
 
     assert "Authorization" not in without_key._headers()
     assert with_key._headers()["Authorization"] == "Bearer test-key"
+
+
+def test_cloudflare_provider_and_retrieval_only_mode(monkeypatch):
+    import json
+
+    from src.config import Settings, settings
+    from src.llm_providers import OpenAICompatibleChatModel, build_chat_model
+    from src.pipeline import format_retrieval_only_answer
+
+    s_cf = Settings(LLM_PROVIDER="cloudflare", LLM_BASE_URL="https://proxy.example.workers.dev/v1")
+    assert s_cf.is_provider_configured() is True
+    assert s_cf.active_model_name == "@cf/meta/llama-3.1-8b-instruct"
+    s_cf.validate_runtime_configuration()
+
+    s_cf_missing = Settings(LLM_PROVIDER="cloudflare", LLM_BASE_URL="")
+    assert s_cf_missing.is_provider_configured() is False
+
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "cloudflare")
+    monkeypatch.setattr(settings, "LLM_BASE_URL", "https://proxy.example.workers.dev/v1")
+    monkeypatch.setattr(settings, "LLM_MODEL", "")
+    cf_llm = build_chat_model()
+    assert isinstance(cf_llm, OpenAICompatibleChatModel)
+    assert cf_llm.model_name == "@cf/meta/llama-3.1-8b-instruct"
+    assert cf_llm.base_url == "https://proxy.example.workers.dev/v1"
+
+    doc = Document(
+        page_content="Acme Corporation recorded $12.5 Million Q4 revenue.",
+        metadata={"source_file": "financial_report.pdf", "page_number": 1, "relevance_score": 0.91},
+    )
+    ro_text = format_retrieval_only_answer("What was Q4 revenue?", [doc])
+    assert "[Page 1]" in ro_text
+    assert "financial_report.pdf" in ro_text
+    assert "$12.5 Million" in ro_text
+
+    # Unconfigured pipeline falls back to retrieval_only cleanly across /query and /stream
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "groq")
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "")
+    pipe = object.__new__(RAGPipeline)
+    pipe.doc_id = "ro_doc_1"
+    pipe.cache = None
+    pipe.retriever = MagicMock()
+    pipe.retriever.invoke.return_value = [doc]
+    pipe.last_retrieval_meta = {"dense_weight": 0.3, "sparse_weight": 0.7}
+
+    gen = pipe.generate_answer("What was Q4 revenue?")
+    assert gen["mode"] == "retrieval_only"
+    assert "[Page 1]" in gen["answer"]
+
+    _PIPELINE_REGISTRY.clear()
+    _PIPELINE_REGISTRY["ro_doc_1"] = pipe
+
+    resp = client.post(
+        "/query", json={"question": "What was Q4 revenue?", "doc_id": "ro_doc_1", "retrieval_only": True}
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["mode"] == "retrieval_only"
+    assert body["citation_verification"]["status"] == "verified"
+
+    stream_resp = client.post(
+        "/stream",
+        json={"question": "What was Q4 revenue?", "doc_id": "ro_doc_1", "retrieval_only": True},
+    )
+    assert stream_resp.status_code == 200
+    stream_events = [
+        json.loads(line[6:])
+        for line in stream_resp.text.splitlines()
+        if line.startswith("data: ") and "[DONE]" not in line
+    ]
+    meta_ev = [ev for ev in stream_events if "sources" in ev][0]
+    assert meta_ev["mode"] == "retrieval_only"
+    assert meta_ev["citation_verification"]["status"] == "verified"
+    _PIPELINE_REGISTRY.clear()
+
+
+def test_cli_query_retrieval_only_and_sdk_flag(capsys, tmp_path, monkeypatch):
+    import json
+
+    import httpx
+
+    from hybrid_rag.client import HybridRAGClient
+
+    doc = Document(
+        page_content="EBITDA margin reached 28.5%.",
+        metadata={"source_file": "financial_report.pdf", "page_number": 2},
+    )
+    fake_pipe = MagicMock()
+    fake_pipe.doc_id = "cli_ro_1"
+    fake_pipe.last_retrieval_meta = {}
+    fake_pipe.generate_answer.return_value = {
+        "answer": "**Retrieval-Only Mode:**\n- [Page 2] (`financial_report.pdf`): EBITDA margin reached 28.5%.",
+        "sources": [{"file": "financial_report.pdf", "page": 2, "score": 0.9, "text": doc.page_content}],
+        "mode": "retrieval_only",
+    }
+    monkeypatch.setattr("src.pipeline.RAGPipeline", MagicMock(return_value=fake_pipe))
+
+    sample_file = tmp_path / "financial_report.pdf"
+    sample_file.write_bytes(b"%PDF-1.4")
+    exit_code = cli.main(["query", str(sample_file), "-q", "EBITDA margin?", "--retrieval-only", "--json"])
+    assert exit_code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["mode"] == "retrieval_only"
+    assert payload["citation_verification"]["status"] == "verified"
+    fake_pipe.generate_answer.assert_called_once_with("EBITDA margin?", retrieval_only=True)
+
+    seen_payloads = []
+
+    def _sdk_handler(request: httpx.Request) -> httpx.Response:
+        seen_payloads.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(
+            200, json={"question": "EBITDA?", "answer": "[Page 2]", "doc_id": "d1", "mode": "retrieval_only"}
+        )
+
+    with HybridRAGClient(client=httpx.Client(transport=httpx.MockTransport(_sdk_handler))) as sdk:
+        sdk.query("EBITDA?", doc_id="d1", retrieval_only=True)
+    assert seen_payloads[0]["retrieval_only"] is True

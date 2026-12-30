@@ -251,19 +251,20 @@ def build_chat_model(
     base_url: str | None = None,
     api_key: str | None = None,
 ) -> BaseChatModel:
-    """Instantiates the configured ChatModel for Groq, Ollama, or OpenAI-compatible servers."""
+    """Instantiates the configured ChatModel for Groq, Ollama, Cloudflare Workers AI, or OpenAI-compatible servers."""
     active_provider = (provider or settings.LLM_PROVIDER or "groq").strip().lower()
     target_tokens = max_tokens or settings.MAX_OUTPUT_TOKENS
-    if active_provider in ("ollama", "openai_compatible"):
+    default_models = {
+        "ollama": "llama3.2",
+        "cloudflare": "@cf/meta/llama-3.1-8b-instruct",
+        "openai_compatible": settings.active_model_name,
+    }
+    if active_provider in default_models:
         resolved_url = (
             base_url or settings.LLM_BASE_URL or ("http://localhost:11434/v1" if active_provider == "ollama" else "")
         ).rstrip("/")
         resolved_key = api_key or settings.LLM_API_KEY or ("ollama" if active_provider == "ollama" else "")
-        resolved_model = (
-            model_name
-            or settings.LLM_MODEL
-            or ("llama3.2" if active_provider == "ollama" else settings.active_model_name)
-        )
+        resolved_model = model_name or settings.LLM_MODEL or default_models[active_provider]
         return OpenAICompatibleChatModel(
             model_name=resolved_model,
             base_url=resolved_url,

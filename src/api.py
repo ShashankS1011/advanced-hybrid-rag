@@ -70,7 +70,7 @@ from src.api_security import (
 from src.config import settings
 from src.ingest import render_pdf_page_png
 from src.logging_utils import configure_logging
-from src.pipeline import RAGPipeline, verify_answer_citations
+from src.pipeline import RAGPipeline, format_retrieval_only_answer, optional_llm_init, verify_answer_citations
 from src.retriever import HybridRetrieverBuilder, purge_collection_artifacts
 
 configure_logging(settings.LOG_FORMAT)
@@ -187,7 +187,8 @@ def _restore_persisted_pipeline(doc_id: str) -> RAGPipeline | None:
         saved_paths = payload.get(doc_id)
         if not saved_paths or not all(os.path.isfile(p) for p in saved_paths):
             return None
-        restored = RAGPipeline(saved_paths[0] if len(saved_paths) == 1 else saved_paths)
+        with optional_llm_init():
+            restored = RAGPipeline(saved_paths[0] if len(saved_paths) == 1 else saved_paths)
         with _PIPELINE_LOCK:
             _PIPELINE_REGISTRY[restored.doc_id] = restored
         return restored
@@ -213,7 +214,8 @@ def _get_or_create_pipeline(
 
     if doc_paths:
         safe_targets = [get_safe_data_path(p) for p in doc_paths]
-        pipeline = RAGPipeline(safe_targets)
+        with optional_llm_init():
+            pipeline = RAGPipeline(safe_targets)
         _register_pipeline(pipeline, safe_targets)
         return pipeline
 
@@ -224,7 +226,8 @@ def _get_or_create_pipeline(
         )
 
     safe_target_path = get_safe_data_path(doc_path)
-    pipeline = RAGPipeline(safe_target_path)
+    with optional_llm_init():
+        pipeline = RAGPipeline(safe_target_path)
     _register_pipeline(pipeline, [safe_target_path])
     return pipeline
 
@@ -626,9 +629,13 @@ def _run_scoped_query_sync(
     history_dicts: list[dict[str, str]],
     source_files: list[str] | None,
     diversity_weight: float | None = None,
+    retrieval_only: bool = False,
 ) -> dict[str, Any]:
     overrides = _retrieval_overrides(diversity_weight)
+    effective_ro = bool(retrieval_only or not settings.is_provider_configured())
     if not source_files:
+        if retrieval_only:
+            return pipeline.generate_answer(question, history_dicts, retrieval_only=True, **overrides)
         return pipeline.generate_answer(question, history_dicts, **overrides)
 
     docs = pipeline.retrieve_chunks(question, history_dicts, doc_filter=source_files, **overrides)
@@ -639,6 +646,7 @@ def _run_scoped_query_sync(
             "retrieved_chunks": [],
             "query": question,
             "cached": False,
+            "mode": "empty",
         }
     sources = [
         {
@@ -649,13 +657,19 @@ def _run_scoped_query_sync(
         }
         for doc in docs
     ]
-    answer = "".join(pipeline.stream_answer(question, docs, history_dicts)).strip()
+    if effective_ro:
+        answer = format_retrieval_only_answer(question, docs)
+        mode = "retrieval_only"
+    else:
+        answer = "".join(pipeline.stream_answer(question, docs, history_dicts)).strip()
+        mode = "rag"
     return {
         "answer": answer,
         "sources": sources,
         "retrieved_chunks": docs,
         "query": question,
         "cached": False,
+        "mode": mode,
     }
 
 
@@ -677,7 +691,13 @@ async def query_document(req: QueryRequest):
     start = time.perf_counter()
     try:
         res = await run_in_threadpool(
-            _run_scoped_query_sync, pipeline, req.question, history_dicts, req.source_files, req.diversity_weight
+            _run_scoped_query_sync,
+            pipeline,
+            req.question,
+            history_dicts,
+            req.source_files,
+            req.diversity_weight,
+            req.retrieval_only,
         )
     except Exception as exc:
         logger.exception("Query execution failed")
@@ -698,6 +718,7 @@ async def query_document(req: QueryRequest):
         sources=sources,
         doc_id=pipeline.doc_id,
         cached=is_cached,
+        mode=res.get("mode", "rag"),
         retrieval_meta=dict(getattr(pipeline, "last_retrieval_meta", {}) or {}),
         citation_verification=citation_verification,
     )
@@ -825,9 +846,15 @@ async def stream_document_query(req: QueryRequest):
     async def event_generator():
         streamed_parts: list[str] = []
         try:
-            async for token in pipeline.astream_answer(req.question, retrieved_docs, history_dicts):
-                streamed_parts.append(token)
-                yield f"data: {json.dumps({'token': token})}\n\n"
+            use_retrieval_only = bool(req.retrieval_only or not settings.is_provider_configured())
+            if use_retrieval_only:
+                ro_text = format_retrieval_only_answer(req.question, retrieved_docs)
+                streamed_parts.append(ro_text)
+                yield f"data: {json.dumps({'token': ro_text})}\n\n"
+            else:
+                async for token in pipeline.astream_answer(req.question, retrieved_docs, history_dicts):
+                    streamed_parts.append(token)
+                    yield f"data: {json.dumps({'token': token})}\n\n"
 
             sources_payload = []
             structured_sources = []
@@ -841,6 +868,7 @@ async def stream_document_query(req: QueryRequest):
                 )
 
             full_answer = "".join(streamed_parts).strip()
+            answer_mode = "retrieval_only" if use_retrieval_only else "rag"
             store_cached = getattr(pipeline, "store_cached_answer", None)
             if retrieved_docs and full_answer and callable(store_cached) and not req.source_files:
                 store_cached(
@@ -851,6 +879,7 @@ async def stream_document_query(req: QueryRequest):
                         "retrieved_chunks": retrieved_docs,
                         "query": req.question,
                         "cached": False,
+                        "mode": answer_mode,
                     },
                     history_dicts,
                     **overrides,
@@ -859,7 +888,7 @@ async def stream_document_query(req: QueryRequest):
             elapsed_ms = (time.perf_counter() - start) * 1000
             _record_query_metric(elapsed_ms, cached=False)
             cit_verify = verify_answer_citations(full_answer, sources_payload)
-            yield f"data: {json.dumps({'sources': sources_payload, 'doc_id': pipeline.doc_id, 'cached': False, 'retrieval_meta': getattr(pipeline, 'last_retrieval_meta', {}), 'citation_verification': cit_verify})}\n\n"
+            yield f"data: {json.dumps({'sources': sources_payload, 'doc_id': pipeline.doc_id, 'cached': False, 'mode': answer_mode, 'retrieval_meta': getattr(pipeline, 'last_retrieval_meta', {}), 'citation_verification': cit_verify})}\n\n"
             yield "data: [DONE]\n\n"
         except Exception as exc:
             logger.exception("Streaming generation failed")

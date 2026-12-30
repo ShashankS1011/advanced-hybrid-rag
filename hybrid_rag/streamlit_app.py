@@ -43,7 +43,7 @@ import streamlit as st
 from hybrid_rag.ui_components import CUSTOM_CSS, render_chunk_cards, render_telemetry_chips
 from src.config import settings
 from src.ingest import compute_file_hash, render_pdf_page_png
-from src.pipeline import verify_answer_citations
+from src.pipeline import format_retrieval_only_answer, verify_answer_citations
 from src.security import (
     SUPPORTED_UPLOAD_EXTENSIONS,
     check_prompt_security,
@@ -138,9 +138,10 @@ def get_daily_usage_tracker():
 
 @st.cache_resource(show_spinner="Indexing workspace and loading FlashRank cross-encoder...")
 def get_pipeline(paths: tuple[str, ...], content_hash: str):
-    from src.pipeline import RAGPipeline
+    from src.pipeline import RAGPipeline, optional_llm_init
 
-    return RAGPipeline(list(paths))
+    with optional_llm_init():
+        return RAGPipeline(list(paths))
 
 
 def main() -> None:
@@ -203,22 +204,29 @@ def main() -> None:
             st.progress(quota_ratio)
         else:
             missing_hint = (
-                "Configure GROQ_API_KEY in .env or Streamlit Secrets."
+                "No API key configured — Zero-Key Retrieval-Only Search is active."
                 if settings.LLM_PROVIDER == "groq"
-                else "Configure LLM_BASE_URL in .env for your OpenAI-compatible server."
+                else f"Configure LLM_BASE_URL for {settings.LLM_PROVIDER.upper()} (or use Retrieval-Only Search)."
             )
             st.markdown(
                 f"""
                 <div class="status-card">
                     <div class="status-row">
                         <span style="font-size:0.78rem;font-weight:600;color:#CBD5E1;">Inference Engine</span>
-                        <span class="status-pill pill-offline"><span class="dot dot-offline"></span>Config Missing</span>
+                        <span class="status-pill pill-online"><span class="dot dot-online"></span>Retrieval-Only</span>
                     </div>
                     <p class="meta-line">{html.escape(missing_hint)}</p>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
+
+        answer_mode_choice = st.radio(
+            "Answer Mode",
+            options=["Auto (LLM + Fallback)", "Retrieval-Only (No LLM)"],
+            index=0 if provider_ready else 1,
+            help="Auto uses your configured LLM (Groq, Cloudflare Workers AI, Ollama, or OpenAI-compatible) and automatically falls back to Retrieval-Only evidence when unconfigured or rate-limited.",
+        )
 
         st.subheader("Document Source")
         allowed_exts = sorted(SUPPORTED_UPLOAD_EXTENSIONS)
@@ -357,11 +365,15 @@ def main() -> None:
                 help="Retrieve evidence once and compare answers side-by-side (e.g., Groq vs. local Ollama).",
             )
             if compare_mode:
-                target_a_provider = st.selectbox("Model A Provider", ["groq", "ollama", "openai_compatible"], index=0)
+                target_a_provider = st.selectbox(
+                    "Model A Provider", ["groq", "cloudflare", "ollama", "openai_compatible"], index=0
+                )
                 target_a_model = st.text_input("Model A Name", value=settings.GROQ_MODEL)
-                target_b_provider = st.selectbox("Model B Provider", ["ollama", "groq", "openai_compatible"], index=0)
+                target_b_provider = st.selectbox(
+                    "Model B Provider", ["ollama", "cloudflare", "groq", "openai_compatible"], index=0
+                )
                 target_b_model = st.text_input("Model B Name", value="llama3.2")
-                target_b_url = st.text_input("Model B Base URL (Ollama / OpenAI)", value=target_b_url)
+                target_b_url = st.text_input("Model B Base URL (Ollama / Cloudflare / OpenAI)", value=target_b_url)
 
         with st.expander("Retrieval & Model Settings", expanded=False):
             adaptive_retrieval = st.toggle(
@@ -524,10 +536,11 @@ def main() -> None:
 
     if not provider_ready:
         st.warning(
-            "LLM Provider Configuration Required: Configure GROQ_API_KEY in .env or Streamlit Cloud Secrets "
-            "(or set LLM_PROVIDER=ollama / openai_compatible with LLM_BASE_URL) to activate document querying."
+            "LLM Provider Configuration Required for generative answers: Zero-Key Retrieval-Only Search & Visual Grounding "
+            "are active below. To enable generative answers, configure Cloudflare Workers AI (`LLM_PROVIDER=cloudflare`), "
+            "`GROQ_API_KEY`, or `ollama` / `openai_compatible`."
         )
-    elif doc_paths and all(os.path.exists(p) for p in doc_paths):
+    if doc_paths and all(os.path.exists(p) for p in doc_paths):
         try:
             pipeline = get_pipeline(doc_paths, doc_hash)
             doc_pages = pipeline.metrics.get("document_pages", 1)
@@ -623,13 +636,6 @@ def main() -> None:
                     user_query = chat_input_text
 
             if user_query:
-                if not provider_ready:
-                    st.error(
-                        "LLM provider is not configured in the host environment or Streamlit Secrets. "
-                        "Configure GROQ_API_KEY or set LLM_PROVIDER=ollama / openai_compatible."
-                    )
-                    st.stop()
-
                 sec_check = check_prompt_security(user_query, max_length=settings.MAX_QUERY_LENGTH)
                 if not sec_check.is_safe:
                     st.error(sec_check.reason)
@@ -658,12 +664,16 @@ def main() -> None:
                     )
                     st.stop()
 
-                if usage_tracker["count"] >= settings.DAILY_GLOBAL_QUERY_LIMIT:
-                    st.error(
-                        "Daily system query quota reached for this deployment. "
-                        "Queries are paused until the daily quota resets."
-                    )
-                    st.stop()
+                force_retrieval_only = answer_mode_choice == "Retrieval-Only (No LLM)"
+                quota_exhausted = usage_tracker["count"] >= settings.DAILY_GLOBAL_QUERY_LIMIT
+                use_retrieval_only = bool(force_retrieval_only or not provider_ready or quota_exhausted)
+                ro_notice = None
+                if force_retrieval_only:
+                    ro_notice = "Retrieval-Only Mode (no LLM call): top-ranked evidence passages:"
+                elif not provider_ready:
+                    ro_notice = "Zero-Key Retrieval-Only Mode (no LLM configured): top-ranked evidence passages:"
+                elif quota_exhausted:
+                    ro_notice = "Daily LLM quota reached — switched automatically to Retrieval-Only evidence passages:"
 
                 st.session_state.last_query_time = now
                 st.session_state.last_query_text = user_query.strip()
@@ -737,7 +747,11 @@ def main() -> None:
                             st.session_state.session_queries = session_count + 1
                         else:
                             cached_res = (
-                                None if selected_doc_filters else pipeline.get_cached_answer(user_query, prior_history)
+                                None
+                                if selected_doc_filters
+                                else pipeline.get_cached_answer(
+                                    user_query, prior_history, retrieval_only=use_retrieval_only
+                                )
                             )
 
                             if cached_res is not None:
@@ -755,7 +769,7 @@ def main() -> None:
                                     }
                                     for s in cached_res.get("sources", [])
                                 ]
-                                cache_label = "Hit (Instant)"
+                                cache_label = "Retrieval-Only (Cached)" if use_retrieval_only else "Hit (Instant)"
                                 retrieval_meta = getattr(pipeline, "last_retrieval_meta", {})
                             else:
                                 with st.spinner("Retrieving candidates and reranking with FlashRank..."):
@@ -797,13 +811,34 @@ def main() -> None:
                                         }
                                     )
 
-                                response_generator = pipeline.stream_answer(
-                                    user_query,
-                                    docs,
-                                    prior_history,
-                                )
-                                full_answer = st.write_stream(response_generator)
-                                gen_elapsed = time.time() - req_start
+                                if use_retrieval_only:
+                                    full_answer = format_retrieval_only_answer(user_query, docs, notice=ro_notice)
+                                    st.markdown(full_answer)
+                                    gen_elapsed = time.time() - req_start
+                                    cache_label = "Retrieval-Only"
+                                else:
+                                    try:
+                                        response_generator = pipeline.stream_answer(
+                                            user_query,
+                                            docs,
+                                            prior_history,
+                                        )
+                                        full_answer = st.write_stream(response_generator)
+                                        usage_tracker["count"] += 1
+                                        cache_label = "Miss" if not selected_doc_filters else "Filtered"
+                                    except Exception as llm_exc:
+                                        logger.warning("LLM stream failed, falling back to retrieval-only: %s", llm_exc)
+                                        full_answer = format_retrieval_only_answer(
+                                            user_query,
+                                            docs,
+                                            notice=(
+                                                "LLM temporarily unavailable — showing Retrieval-Only evidence "
+                                                f"({sanitize_error_message(llm_exc)}):"
+                                            ),
+                                        )
+                                        st.markdown(full_answer)
+                                        cache_label = "Retrieval-Only Fallback"
+                                    gen_elapsed = time.time() - req_start
 
                                 if not selected_doc_filters:
                                     pipeline.store_cached_answer(
@@ -814,12 +849,12 @@ def main() -> None:
                                             "retrieved_chunks": docs,
                                             "query": user_query,
                                             "cached": False,
+                                            "mode": "retrieval_only" if use_retrieval_only else "rag",
                                         },
                                         prior_history,
+                                        retrieval_only=use_retrieval_only,
                                     )
-                                usage_tracker["count"] += 1
                                 st.session_state.session_queries = session_count + 1
-                                cache_label = "Miss" if not selected_doc_filters else "Filtered"
                                 retrieval_meta = getattr(pipeline, "last_retrieval_meta", {})
 
                             pages = sorted({s["page"] for s in sources_info if s["page"] != "N/A"})
@@ -871,8 +906,6 @@ def main() -> None:
         except Exception as exc:
             logger.exception("Error initializing the RAG pipeline")
             st.error(f"Error initializing the RAG pipeline: {sanitize_error_message(exc)}")
-    elif not provider_ready:
-        pass
     else:
         supported_list = ", ".join(sorted(SUPPORTED_UPLOAD_EXTENSIONS))
         st.info(f"Please upload a supported document ({supported_list}) in the sidebar to begin.")

@@ -152,11 +152,13 @@ Set the default in `.env` or with the Streamlit slider, or send `diversity_weigh
 
 ### Prerequisites & Supported LLM Providers
 - **Python 3.11+** (or Docker)
-- Pick **any** LLM provider below in `.env` (no single provider lock-in):
+- Pick **any** option below — including **Zero-Key Retrieval-Only Mode** or the **Cloudflare Workers AI Free Proxy** (`docs/cloudflare_worker_proxy.md`):
 
 | Provider | Cost / Key Needed | `.env` Configuration |
 | --- | --- | --- |
-| **Groq** *(default)* | Free [Groq API Key](https://console.groq.com/keys) | `LLM_PROVIDER=groq`, `GROQ_API_KEY=gsk_...` |
+| **Retrieval-Only Mode** *(built in)* | **$0 / No API key** (BM25 + ChromaDB + FlashRank evidence + PDF page PNGs) | Leave `GROQ_API_KEY` empty or pass `--retrieval-only` |
+| **Cloudflare Workers AI** *(shared proxy)* | **$0 / 10k Neurons per day** ([setup guide](docs/cloudflare_worker_proxy.md)) | `LLM_PROVIDER=cloudflare`, `LLM_BASE_URL=https://<worker>.workers.dev/v1` |
+| **Groq** *(default LLM)* | Free [Groq API Key](https://console.groq.com/keys) | `LLM_PROVIDER=groq`, `GROQ_API_KEY=gsk_...` |
 | **Ollama** *(local / Colab)* | **$0 / No API key** | `LLM_PROVIDER=ollama`, `LLM_MODEL=llama3.2` |
 | **OpenAI-Compatible** *(OpenAI, OpenRouter, Together, Gemini, vLLM, LM Studio)* | Your provider key & endpoint | `LLM_PROVIDER=openai_compatible`, `LLM_BASE_URL=https://...`, `LLM_API_KEY=...`, `LLM_MODEL=...` |
 

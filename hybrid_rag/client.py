@@ -90,12 +90,14 @@ class HybridRAGClient(_BaseClient):
         document_path: str | None = None,
         source_files: Sequence[str] | None = None,
         chat_history: Sequence[dict[str, str]] | None = None,
+        retrieval_only: bool = False,
     ) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "question": question,
             "doc_id": doc_id,
             "document_path": document_path,
             "chat_history": list(chat_history or []),
+            "retrieval_only": bool(retrieval_only),
         }
         if source_files:
             payload["source_files"] = list(source_files)
@@ -111,12 +113,14 @@ class HybridRAGClient(_BaseClient):
         document_path: str | None = None,
         source_files: Sequence[str] | None = None,
         chat_history: Sequence[dict[str, str]] | None = None,
+        retrieval_only: bool = False,
     ) -> Iterator[dict[str, Any]]:
         payload: dict[str, Any] = {
             "question": question,
             "doc_id": doc_id,
             "document_path": document_path,
             "chat_history": list(chat_history or []),
+            "retrieval_only": bool(retrieval_only),
         }
         if source_files:
             payload["source_files"] = list(source_files)
@@ -219,12 +223,14 @@ class AsyncHybridRAGClient(_BaseClient):
         document_path: str | None = None,
         source_files: Sequence[str] | None = None,
         chat_history: Sequence[dict[str, str]] | None = None,
+        retrieval_only: bool = False,
     ) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "question": question,
             "doc_id": doc_id,
             "document_path": document_path,
             "chat_history": list(chat_history or []),
+            "retrieval_only": bool(retrieval_only),
         }
         if source_files:
             payload["source_files"] = list(source_files)
@@ -240,12 +246,14 @@ class AsyncHybridRAGClient(_BaseClient):
         document_path: str | None = None,
         source_files: Sequence[str] | None = None,
         chat_history: Sequence[dict[str, str]] | None = None,
+        retrieval_only: bool = False,
     ) -> AsyncIterator[dict[str, Any]]:
         payload: dict[str, Any] = {
             "question": question,
             "doc_id": doc_id,
             "document_path": document_path,
             "chat_history": list(chat_history or []),
+            "retrieval_only": bool(retrieval_only),
         }
         if source_files:
             payload["source_files"] = list(source_files)

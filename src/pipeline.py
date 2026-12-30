@@ -7,8 +7,10 @@ import re
 import tempfile
 import threading
 from collections import OrderedDict
-from collections.abc import AsyncGenerator, Generator, Sequence
+from collections.abc import AsyncGenerator, Generator, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import partial
 from pathlib import Path
 from time import monotonic, perf_counter
@@ -309,6 +311,49 @@ def verify_answer_citations(answer: str, sources: Sequence[object]) -> dict[str,
     return payload
 
 
+_OPTIONAL_LLM_INIT: ContextVar[bool] = ContextVar("_OPTIONAL_LLM_INIT", default=False)
+
+
+@contextmanager
+def optional_llm_init() -> Iterator[None]:
+    """Allows callers that support retrieval-only fallback to instantiate RAGPipeline without LLM keys."""
+    token = _OPTIONAL_LLM_INIT.set(True)
+    try:
+        yield
+    finally:
+        _OPTIONAL_LLM_INIT.reset(token)
+
+
+def format_retrieval_only_answer(
+    user_query: str,
+    retrieved_docs: Sequence[object],
+    notice: str | None = None,
+    max_excerpt_chars: int = 380,
+) -> str:
+    """Builds a deterministic page-cited evidence summary when running without an LLM."""
+    if not retrieved_docs:
+        return "I couldn't find relevant information in the supplied document."
+
+    header = notice.strip() if notice else "Retrieval-Only Mode (no LLM call): top-ranked evidence passages:"
+    lines = [f"**{header}**\n"]
+    for doc in retrieved_docs:
+        meta = getattr(doc, "metadata", None) or {}
+        if not isinstance(meta, dict):
+            meta = {}
+        page = int(meta.get("page_number", 1) or 1)
+        source_file = os.path.basename(str(meta.get("source_file", "Document") or "Document"))
+        raw_text = sanitize_retrieved_context(str(getattr(doc, "page_content", "") or ""))
+        compact = re.sub(r"\s+", " ", raw_text).strip()
+        if len(compact) > max_excerpt_chars:
+            compact = compact[:max_excerpt_chars].rstrip() + "..."
+        score = getattr(doc, "relevance_score", None)
+        if score is None:
+            score = meta.get("relevance_score")
+        score_tag = f" | Relevance `{score:.3f}`" if isinstance(score, (int, float)) else ""
+        lines.append(f"- [Page {page}] (`{source_file}`{score_tag}): {compact}")
+    return "\n".join(lines)
+
+
 class RAGPipeline:
     """End-to-End Hybrid RAG Pipeline with Conversational Context, Reranking & Streaming."""
 
@@ -386,8 +431,10 @@ class RAGPipeline:
         except Exception as exc:
             logger.debug("Skipping chunk cache save: %s", exc)
 
-    def __init__(self, document_path: str | Sequence[str]):
-        settings.validate_runtime_configuration()
+    def __init__(self, document_path: str | Sequence[str], require_llm: bool | None = None):
+        must_require_llm = (not _OPTIONAL_LLM_INIT.get()) if require_llm is None else require_llm
+        if must_require_llm:
+            settings.validate_runtime_configuration()
         raw_paths = [document_path] if isinstance(document_path, (str, os.PathLike)) else list(document_path)
         if not raw_paths:
             raise ValueError("At least one document path is required.")
@@ -437,7 +484,7 @@ class RAGPipeline:
 
         builder = HybridRetrieverBuilder(self.chunks)
         self.retriever = builder.get_hybrid_reranked_retriever()
-        self.llm = self._build_llm()
+        self.llm = self._build_llm() if settings.is_provider_configured() else None
         self.cache = self._shared_cache
         self.metrics = {
             "document_pages": doc_pages,
@@ -463,6 +510,10 @@ class RAGPipeline:
         )
 
     def _get_active_llm(self) -> object:
+        if self.llm is None:
+            settings.validate_runtime_configuration()
+            self.llm = self._build_llm()
+            return self.llm
         if isinstance(self.llm, (ChatGroq, OpenAICompatibleChatModel)) and (
             getattr(self.llm, "temperature", None) != settings.TEMPERATURE
         ):
@@ -474,12 +525,20 @@ class RAGPipeline:
         """Returns the per-request MMR weight, or the configured default when it is not set."""
         return float(settings.MMR_DIVERSITY_WEIGHT if diversity_weight is None else diversity_weight)
 
-    def _cache_key(self, user_query: str, diversity_weight: float | None = None) -> str:
+    def _cache_key(
+        self,
+        user_query: str,
+        diversity_weight: float | None = None,
+        retrieval_only: bool = False,
+    ) -> str:
         # Match build_chat_model without constructing a client on a cache lookup.
         provider = (settings.LLM_PROVIDER or "groq").strip().lower()
-        model = settings.GROQ_MODEL
-        if provider in ("ollama", "openai_compatible"):
-            model = settings.LLM_MODEL or ("llama3.2" if provider == "ollama" else settings.active_model_name)
+        default_models = {
+            "ollama": "llama3.2",
+            "cloudflare": "@cf/meta/llama-3.1-8b-instruct",
+            "openai_compatible": settings.active_model_name,
+        }
+        model = settings.LLM_MODEL or default_models[provider] if provider in default_models else settings.GROQ_MODEL
 
         # QueryCache lowercases keys. Hex preserves case-sensitive model names.
         return (
@@ -487,6 +546,7 @@ class RAGPipeline:
             f"|temp={settings.TEMPERATURE:.2f}|adaptive={int(settings.ENABLE_ADAPTIVE_RETRIEVAL)}"
             f"|thr={settings.SCORE_THRESHOLD:.2f}"
             f"|div={self._resolve_diversity_weight(diversity_weight)}"
+            f"|ro={int(retrieval_only)}"
             f"|model={model.encode('utf-8').hex()}"
         )
 
@@ -495,12 +555,16 @@ class RAGPipeline:
         user_query: str,
         chat_history: list[dict] | None = None,
         diversity_weight: float | None = None,
+        retrieval_only: bool = False,
     ) -> dict[str, object] | None:
         cache = getattr(self, "cache", self._shared_cache)
         doc_id = getattr(self, "doc_id", "default")
         if not (settings.ENABLE_QUERY_CACHE and not chat_history and cache is not None):
             return None
-        cached = cache.get(doc_id, self._cache_key(user_query, diversity_weight))
+        cached = cache.get(
+            doc_id,
+            self._cache_key(user_query, diversity_weight=diversity_weight, retrieval_only=retrieval_only),
+        )
         if cached is not None:
             cached_res = dict(cached)
             cached_res["cached"] = True
@@ -513,11 +577,16 @@ class RAGPipeline:
         res: dict[str, object],
         chat_history: list[dict] | None = None,
         diversity_weight: float | None = None,
+        retrieval_only: bool = False,
     ) -> None:
         cache = getattr(self, "cache", self._shared_cache)
         doc_id = getattr(self, "doc_id", "default")
         if settings.ENABLE_QUERY_CACHE and not chat_history and cache is not None:
-            cache.set(doc_id, self._cache_key(user_query, diversity_weight), res)
+            cache.set(
+                doc_id,
+                self._cache_key(user_query, diversity_weight=diversity_weight, retrieval_only=retrieval_only),
+                res,
+            )
 
     def _format_docs(self, docs: list[object]) -> str:
         formatted = []
@@ -547,7 +616,7 @@ class RAGPipeline:
 
     def condense_query(self, user_query: str, chat_history: list[dict] | None = None) -> str:
         """Reformulates conversational follow-up questions into standalone search queries."""
-        if not chat_history:
+        if not chat_history or not settings.is_provider_configured():
             return user_query.strip()
 
         # Format past turns
@@ -737,13 +806,26 @@ class RAGPipeline:
         chat_history: list[dict] | None = None,
         doc_filter: Sequence[str] | None = None,
         diversity_weight: float | None = None,
+        retrieval_only: bool = False,
     ) -> dict[str, object]:
         """Synchronous end-to-end generation returning answer text and source metadata.
 
         ``doc_filter`` restricts retrieval to the named source files or doc_ids,
         the same filter ``retrieve_chunks`` and ``compare_models`` accept.
+        Set ``retrieval_only=True`` (or omit LLM credentials) for deterministic
+        extractive evidence without calling an external LLM.
         """
-        cached_res = None if doc_filter else self.get_cached_answer(user_query, chat_history, diversity_weight)
+        effective_retrieval_only = bool(retrieval_only or not settings.is_provider_configured())
+        cached_res = (
+            None
+            if doc_filter
+            else self.get_cached_answer(
+                user_query,
+                chat_history,
+                diversity_weight=diversity_weight,
+                retrieval_only=effective_retrieval_only,
+            )
+        )
         if cached_res is not None:
             logger.info("Serving query='%s' from semantic cache", user_query)
             return cached_res
@@ -758,6 +840,7 @@ class RAGPipeline:
                 "retrieved_chunks": [],
                 "query": user_query,
                 "cached": False,
+                "mode": "empty",
             }
 
         sources = []
@@ -771,20 +854,43 @@ class RAGPipeline:
                 }
             )
 
-        formatted_context = self._format_docs(retrieved_docs)
-        llm = self._get_active_llm()
-        chain = QA_SYSTEM_PROMPT | llm | StrOutputParser()
-        answer = chain.invoke({"context": formatted_context, "question": user_query})
+        if effective_retrieval_only:
+            notice = (
+                "Retrieval-Only Mode (no LLM call): top-ranked evidence passages:"
+                if retrieval_only
+                else "Zero-Key Retrieval-Only Mode (no LLM key configured): top-ranked evidence passages:"
+            )
+            res = {
+                "answer": format_retrieval_only_answer(user_query, retrieved_docs, notice=notice),
+                "sources": sources,
+                "retrieved_chunks": retrieved_docs,
+                "query": user_query,
+                "cached": False,
+                "mode": "retrieval_only",
+            }
+        else:
+            formatted_context = self._format_docs(retrieved_docs)
+            llm = self._get_active_llm()
+            chain = QA_SYSTEM_PROMPT | llm | StrOutputParser()
+            answer = chain.invoke({"context": formatted_context, "question": user_query})
 
-        res = {
-            "answer": answer.strip(),
-            "sources": sources,
-            "retrieved_chunks": retrieved_docs,
-            "query": user_query,
-            "cached": False,
-        }
+            res = {
+                "answer": answer.strip(),
+                "sources": sources,
+                "retrieved_chunks": retrieved_docs,
+                "query": user_query,
+                "cached": False,
+                "mode": "rag",
+            }
+
         if not doc_filter:
-            self.store_cached_answer(user_query, res, chat_history, diversity_weight)
+            self.store_cached_answer(
+                user_query,
+                res,
+                chat_history,
+                diversity_weight=diversity_weight,
+                retrieval_only=effective_retrieval_only,
+            )
 
         return res
 

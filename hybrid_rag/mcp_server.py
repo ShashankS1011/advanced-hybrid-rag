@@ -81,14 +81,15 @@ class HybridRAGMCPServer:
         if pipeline is not None:
             self.pipeline = pipeline
         else:
-            from src.pipeline import RAGPipeline
+            from src.pipeline import RAGPipeline, optional_llm_init
 
             targets = (
                 [document_paths]
                 if isinstance(document_paths, (str, os.PathLike))
                 else list(document_paths or ["data/financial_report.pdf"])
             )
-            self.pipeline = RAGPipeline(targets[0] if len(targets) == 1 else targets)
+            with optional_llm_init():
+                self.pipeline = RAGPipeline(targets[0] if len(targets) == 1 else targets)
 
     def _tool_list_documents(self) -> dict[str, Any]:
         paths = list(getattr(self.pipeline, "document_paths", None) or [self.pipeline.document_path])

@@ -108,7 +108,7 @@ def _cmd_query(args: argparse.Namespace) -> int:
 
 def _run_query(args: argparse.Namespace) -> int:
     from src.config import settings
-    from src.pipeline import RAGPipeline, verify_answer_citations
+    from src.pipeline import RAGPipeline, format_retrieval_only_answer, optional_llm_init, verify_answer_citations
 
     if args.provider:
         settings.LLM_PROVIDER = args.provider.strip().lower()
@@ -119,8 +119,10 @@ def _run_query(args: argparse.Namespace) -> int:
             settings.LLM_MODEL = args.model.strip()
 
     doc_targets = [os.path.abspath(p) for p in args.documents]
-    pipeline = RAGPipeline(doc_targets[0] if len(doc_targets) == 1 else doc_targets)
+    with optional_llm_init():
+        pipeline = RAGPipeline(doc_targets[0] if len(doc_targets) == 1 else doc_targets)
     doc_filter = args.filter_files if args.filter_files else None
+    use_retrieval_only = bool(getattr(args, "retrieval_only", False) or getattr(pipeline, "llm", object()) is None)
 
     if doc_filter:
         docs = pipeline.retrieve_chunks(args.question, doc_filter=doc_filter)
@@ -130,11 +132,16 @@ def _run_query(args: argparse.Namespace) -> int:
                 "answer": "I couldn't find relevant information in the supplied document.",
                 "sources": [],
                 "doc_id": pipeline.doc_id,
+                "mode": "empty",
                 "retrieval_meta": getattr(pipeline, "last_retrieval_meta", {}),
                 "citation_verification": {"status": "no_citations", "cited_pages": [], "valid_pages": []},
             }
         else:
-            answer = "".join(pipeline.stream_answer(args.question, docs)).strip()
+            answer = (
+                format_retrieval_only_answer(args.question, docs)
+                if use_retrieval_only
+                else "".join(pipeline.stream_answer(args.question, docs)).strip()
+            )
             sources = [
                 {
                     "file": d.metadata.get("source_file", "Document"),
@@ -149,17 +156,19 @@ def _run_query(args: argparse.Namespace) -> int:
                 "answer": answer,
                 "sources": sources,
                 "doc_id": pipeline.doc_id,
+                "mode": "retrieval_only" if use_retrieval_only else "rag",
                 "retrieval_meta": getattr(pipeline, "last_retrieval_meta", {}),
                 "citation_verification": verify_answer_citations(answer, sources),
             }
     else:
-        res = pipeline.generate_answer(args.question)
+        res = pipeline.generate_answer(args.question, retrieval_only=use_retrieval_only)
         sources = res.get("sources", [])
         payload = {
             "question": args.question,
             "answer": res.get("answer", ""),
             "sources": sources,
             "doc_id": pipeline.doc_id,
+            "mode": res.get("mode", "retrieval_only" if use_retrieval_only else "rag"),
             "retrieval_meta": getattr(pipeline, "last_retrieval_meta", {}),
             "citation_verification": verify_answer_citations(res.get("answer", ""), sources),
         }
@@ -322,10 +331,11 @@ def _cmd_config(args: argparse.Namespace) -> int:
 
 
 def _cmd_ingest(args: argparse.Namespace) -> int:
-    from src.pipeline import RAGPipeline
+    from src.pipeline import RAGPipeline, optional_llm_init
 
     doc_targets = [os.path.abspath(p) for p in args.documents]
-    pipeline = RAGPipeline(doc_targets[0] if len(doc_targets) == 1 else doc_targets)
+    with optional_llm_init():
+        pipeline = RAGPipeline(doc_targets[0] if len(doc_targets) == 1 else doc_targets)
     summary = {
         "doc_id": pipeline.doc_id,
         "documents": [os.path.basename(p) for p in doc_targets],
@@ -374,10 +384,15 @@ def build_parser() -> argparse.ArgumentParser:
     query_p = sub.add_parser("query", help="Run a one-shot RAG query against local document(s)")
     query_p.add_argument("documents", nargs="+", help="One or more supported document paths")
     query_p.add_argument("-q", "--question", required=True, help="Question to answer")
-    query_p.add_argument("--provider", choices=["groq", "ollama", "openai_compatible"], default=None)
+    query_p.add_argument("--provider", choices=["groq", "ollama", "cloudflare", "openai_compatible"], default=None)
     query_p.add_argument("--model", default=None, help="Optional model name override")
     query_p.add_argument(
         "--timeout", type=_positive_timeout, metavar="SECONDS", help="Override LLM_TIMEOUT_SECONDS for this query"
+    )
+    query_p.add_argument(
+        "--retrieval-only",
+        action="store_true",
+        help="Return page-cited FlashRank evidence chunks without calling an external LLM",
     )
     query_p.add_argument(
         "--filter-file",

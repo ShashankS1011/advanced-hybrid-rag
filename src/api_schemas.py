@@ -57,6 +57,10 @@ class QueryRequest(BaseModel):
         max_length=20,
         description="Prior conversation turns (capped at 20 turns)",
     )
+    retrieval_only: bool = Field(
+        default=False,
+        description="When true, return reranked page-cited evidence chunks without calling an external LLM",
+    )
 
     @field_validator("question")
     @classmethod
@@ -77,6 +81,7 @@ class QueryResponse(BaseModel):
     sources: list[SourceItem]
     doc_id: str
     cached: bool = False
+    mode: Literal["rag", "retrieval_only", "empty"] = "rag"
     retrieval_meta: dict[str, Any] = Field(default_factory=dict)
     citation_verification: dict[str, Any] = Field(default_factory=dict)
 
@@ -140,7 +145,7 @@ class IngestionJobInfo(BaseModel):
 
 class ModelTargetRequest(BaseModel):
     label: str | None = None
-    provider: Literal["groq", "ollama", "openai_compatible"] = "groq"
+    provider: Literal["groq", "ollama", "openai_compatible", "cloudflare"] = "groq"
     model: str | None = None
     base_url: str | None = None
 

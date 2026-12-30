@@ -173,6 +173,8 @@ class Settings:
     def active_model_name(self) -> str:
         """Returns the resolved model identifier for the active LLM provider."""
         provider = (self.LLM_PROVIDER or "groq").lower()
+        if provider == "cloudflare":
+            return self.LLM_MODEL or "@cf/meta/llama-3.1-8b-instruct"
         if provider in ("ollama", "openai_compatible") and self.LLM_MODEL:
             return self.LLM_MODEL.strip()
         return (self.LLM_MODEL or "").strip() or self.GROQ_MODEL.strip()
@@ -184,7 +186,7 @@ class Settings:
             return bool((self.GROQ_API_KEY or "").strip())
         if provider == "ollama":
             return True
-        if provider == "openai_compatible":
+        if provider in ("openai_compatible", "cloudflare"):
             return bool((self.LLM_BASE_URL or "").strip())
         return False
 
@@ -195,12 +197,13 @@ class Settings:
                     "GROQ_API_KEY is not set in environment or .env file. "
                     "For Streamlit Cloud, add GROQ_API_KEY to App Settings > Secrets."
                 )
-        elif self.LLM_PROVIDER in ("ollama", "openai_compatible"):
-            if self.LLM_PROVIDER == "openai_compatible" and not self.LLM_BASE_URL:
-                raise ValueError("LLM_BASE_URL must be set when LLM_PROVIDER=openai_compatible.")
+        elif self.LLM_PROVIDER in ("ollama", "openai_compatible", "cloudflare"):
+            if self.LLM_PROVIDER in ("openai_compatible", "cloudflare") and not self.LLM_BASE_URL:
+                raise ValueError(f"LLM_BASE_URL must be set when LLM_PROVIDER={self.LLM_PROVIDER}.")
         else:
             raise ValueError(
-                f"Unsupported LLM_PROVIDER: {self.LLM_PROVIDER}. Use 'groq', 'ollama', or 'openai_compatible'."
+                f"Unsupported LLM_PROVIDER: {self.LLM_PROVIDER}. "
+                "Use 'groq', 'ollama', 'cloudflare', or 'openai_compatible'."
             )
         if not self.GROQ_MODEL:
             raise ValueError("GROQ_MODEL is not set.")

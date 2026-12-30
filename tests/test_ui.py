@@ -75,3 +75,42 @@ def test_streamlit_apptest_warning_when_unconfigured_and_kpi_when_ready(monkeypa
     assert clear_buttons
     clear_buttons[0].click().run()
     assert at_ready.session_state["messages"] == []
+
+
+def test_streamlit_apptest_works_zero_key_in_retrieval_only_mode(monkeypatch):
+    from langchain_core.documents import Document
+    from streamlit.testing.v1 import AppTest
+
+    from src.config import settings
+
+    fake_doc = Document(
+        page_content="Acme Corporation recorded net revenue of $12.5 Million in Q4 2025.",
+        metadata={"source_file": "financial_report.pdf", "page_number": 1, "relevance_score": 0.94},
+    )
+
+    fake_pipe = MagicMock()
+    fake_pipe.metrics = {"document_pages": 1, "chunks_created": 3}
+    fake_pipe.doc_id = "zero_key_doc"
+    fake_pipe.last_retrieval_meta = {"dense_weight": 0.3, "sparse_weight": 0.7, "sub_queries": ["Q4 revenue"]}
+    fake_pipe.get_cached_answer.return_value = None
+    fake_pipe.retrieve_chunks.return_value = [fake_doc]
+
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "groq")
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "")
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.setattr("hybrid_rag.streamlit_app.resolve_api_key", lambda: "")
+    monkeypatch.setattr("hybrid_rag.streamlit_app.get_pipeline", lambda paths, h: fake_pipe)
+
+    at = AppTest.from_file(_APP_PATH, default_timeout=20)
+    at.run()
+    assert not at.exception
+    # Workspace and starter prompt render even with zero API key
+    assert any("Indexed Corpus" in md.value for md in at.markdown)
+    q4_btn = [b for b in at.button if b.label == "Q4 2025 Net Revenue"]
+    assert q4_btn
+    q4_btn[0].click().run()
+    assert not at.exception
+    assistant_msgs = [m for m in at.session_state["messages"] if m["role"] == "assistant"]
+    assert assistant_msgs
+    assert "[Page 1]" in assistant_msgs[-1]["content"]
+    assert "$12.5 Million" in assistant_msgs[-1]["content"]
