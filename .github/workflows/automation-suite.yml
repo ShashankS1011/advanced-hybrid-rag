@@ -1,0 +1,56 @@
+name: Automation Suite
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "quality/automations.py"
+      - "scripts/run_automations.py"
+      - "scripts/live_journey.py"
+      - "src/**"
+      - "hybrid_rag/**"
+      - "data/**"
+      - "evaluation/automation/**"
+      - ".github/workflows/automation-suite.yml"
+  pull_request:
+    paths:
+      - "quality/automations.py"
+      - "scripts/run_automations.py"
+      - "scripts/live_journey.py"
+      - "src/**"
+      - "hybrid_rag/**"
+      - "data/**"
+      - "evaluation/automation/**"
+      - ".github/workflows/automation-suite.yml"
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  local-automations:
+    name: Local Automation Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install --no-cache-dir -r requirements.txt
+      - name: Run local automations
+        run: python scripts/run_automations.py --local --output automation/report.json
+      - name: Upload automation report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: automation-suite-report
+          path: automation/report.json
+          retention-days: 14

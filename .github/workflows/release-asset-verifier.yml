@@ -1,0 +1,56 @@
+name: Release Asset Verifier
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to verify"
+        required: true
+        default: "v1.6.0"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify-assets:
+    name: Verify Release Assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Download release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          mkdir -p release-assets
+          gh release download "$TAG" --dir release-assets
+          ls -la release-assets
+      - name: Verify assets and install wheel
+        run: |
+          python -m pip install --upgrade pip
+          pip install --no-cache-dir -r requirements.txt
+          python scripts/run_automations.py --only release_asset_verifier --output automation/release-asset-report.json
+          python -m venv /tmp/release-verify
+          /tmp/release-verify/bin/pip install --upgrade pip
+          /tmp/release-verify/bin/pip install --no-cache-dir release-assets/*.whl
+          /tmp/release-verify/bin/hybrid-rag version
+      - name: Upload verification report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-asset-report-${{ matrix.python-version }}
+          path: automation/release-asset-report.json
+          retention-days: 14

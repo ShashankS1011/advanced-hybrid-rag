@@ -1,0 +1,44 @@
+name: Contributor Operations
+
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: read
+
+jobs:
+  contributor-ops:
+    name: Assignment and Beginner Supply Report
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install --no-cache-dir -r requirements.txt
+      - name: Run contributor automations
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: |
+          python scripts/run_automations.py \
+            --only assignment_request_watcher beginner_issue_supply_keeper model_deprecation_pricing_watcher \
+            --github \
+            --model-watch \
+            --output automation/contributor-report.json
+      - name: Upload contributor report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: contributor-operations-report
+          path: automation/contributor-report.json
+          retention-days: 14
