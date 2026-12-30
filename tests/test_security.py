@@ -55,14 +55,16 @@ def test_sanitize_error_message():
     raw_error = "Connection timeout while calling host with gsk_1234567890abcdef1234567890 and Bearer secrettoken1234567890abcdef"
     sanitized = sanitize_error_message(Exception(raw_error))
     assert "gsk_1234567890abcdef1234567890" not in sanitized
-    assert "gsk_***[REDACTED]***" in sanitized
+    assert "[REDACTED_SECRET]" in sanitized
     assert "secrettoken1234567890abcdef" not in sanitized
 
 
 def test_sanitize_error_message_invalid_api_key():
     raw_error = "Error code: 401 - {'error': {'message': 'Invalid API Key', 'type': 'invalid_request_error', 'code': 'invalid_api_key'}}"
     sanitized = sanitize_error_message(Exception(raw_error))
-    assert sanitized == "Generation is unavailable because the configured provider credentials were rejected."
+    assert (
+        sanitized == "Written answers are unavailable right now. You can still search the document and check sources."
+    )
     assert "401" not in sanitized
     assert "Streamlit" not in sanitized
     assert "console.groq.com" not in sanitized
@@ -97,7 +99,7 @@ def test_sanitize_error_message_redacts_sk_keys_and_unix_paths():
     cleaned = sanitize_error_message(raw)
     assert "sk-abcdef1234567890abcdef" not in cleaned
     assert "/home/alice/app/secrets.json" not in cleaned
-    assert "sk-***[REDACTED]***" in cleaned
+    assert "[REDACTED_SECRET]" in cleaned
     assert "[LOCAL_PATH]" in cleaned
 
 

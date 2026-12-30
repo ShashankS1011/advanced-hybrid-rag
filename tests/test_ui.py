@@ -19,7 +19,7 @@ def test_ui_components_escape_html_and_render_quote_spans():
     )
     assert "<script>" not in card_html
     assert "&lt;script&gt;.pdf" in card_html
-    assert "Matched Span:" in card_html
+    assert "Exact text found:" in card_html
     assert "Revenue rose to $12.5M" in card_html
 
     tel_html = build_telemetry_html(
@@ -35,8 +35,8 @@ def test_ui_components_escape_html_and_render_quote_spans():
             "cited_pages": [1, 2],
         }
     )
-    assert "Hit (Instant)" in tel_html
-    assert "Citations: Verified (P1, P2)" in tel_html
+    assert "Saved answer: Yes" in tel_html
+    assert "Source check passed (P1, P2)" in tel_html
 
 
 def test_streamlit_apptest_warning_when_unconfigured_and_kpi_when_ready(monkeypatch):
@@ -53,8 +53,8 @@ def test_streamlit_apptest_warning_when_unconfigured_and_kpi_when_ready(monkeypa
     at = AppTest.from_file(_APP_PATH, default_timeout=20)
     at.run()
     assert not at.exception
-    assert any("Advanced Hybrid RAG Engine" in md.value for md in at.markdown)
-    assert any("Retrieval Only demo is active" in item.value for item in at.info)
+    assert any("Ask Your Documents" in md.value for md in at.markdown)
+    assert any("Source search is on" in item.value for item in at.info)
 
     # 2. Mocked pipeline renders KPI cards & Clear Chat resets messages state
     fake_pipe = MagicMock()
@@ -72,8 +72,8 @@ def test_streamlit_apptest_warning_when_unconfigured_and_kpi_when_ready(monkeypa
     at_ready.session_state["messages"] = [{"role": "user", "content": "Hello"}]
     at_ready.run()
     assert not at_ready.exception
-    assert any("Indexed Corpus" in md.value for md in at_ready.markdown)
-    assert any("3 Pages / 7 Chunks" in md.value for md in at_ready.markdown)
+    assert any("Document size" in md.value for md in at_ready.markdown)
+    assert any("3 Pages / 7 Sections" in md.value for md in at_ready.markdown)
 
     clear_buttons = [btn for btn in at_ready.sidebar.button if btn.label == "Clear Chat"]
     assert clear_buttons
@@ -117,8 +117,8 @@ def test_streamlit_apptest_works_zero_key_in_retrieval_only_mode(monkeypatch):
     at.run()
     assert not at.exception
     # Workspace and starter prompt render even with zero API key
-    assert any("Indexed Corpus" in md.value for md in at.markdown)
-    sla_btn = [b for b in at.button if b.label == "SLA & Latency Targets"]
+    assert any("Document size" in md.value for md in at.markdown)
+    sla_btn = [b for b in at.button if b.label == "Service promise and speed"]
     assert sla_btn
     sla_btn[0].click().run()
     assert not at.exception

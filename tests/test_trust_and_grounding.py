@@ -5,10 +5,10 @@ from src.ingest import render_pdf_page_png_with_highlights
 from src.pipeline import assess_evidence_support, format_retrieval_only_answer, verify_answer_citations
 
 
-def _doc(text, score=0.3):
+def _doc(text, score=0.3, page=1):
     doc = Document(
         page_content=text,
-        metadata={"source_file": "financial_report.pdf", "page_number": 1, "relevance_score": score},
+        metadata={"source_file": "financial_report.pdf", "page_number": page, "relevance_score": score},
     )
     object.__setattr__(doc, "relevance_score", score)
     return doc
@@ -24,7 +24,7 @@ def test_unanswerable_question_abstains_instead_of_verified_evidence():
     )
 
     assert support["supported"] is False
-    assert "could not find enough evidence" in answer
+    assert "could not find a clear answer" in answer
     assert "[Page 1]" not in answer
     assert check["status"] == "insufficient"
     assert check["grounded"] is False
@@ -87,8 +87,8 @@ def test_telemetry_labels_insufficient_evidence_and_coverage():
         }
     )
 
-    assert "Evidence: Insufficient" in html
-    assert "Evidence coverage 0%" in html
+    assert "Not enough source evidence" in html
+    assert "Source match 0%" in html
     assert "Verified" not in html
 
 
@@ -143,3 +143,22 @@ def test_provider_health_rejects_invalid_credentials_without_exposing_key(monkey
     assert health["available"] is False
     assert health["status"] == "invalid_credentials"
     assert "invalid-test-key" not in str(health)
+
+
+def test_retrieval_only_answer_cites_only_supporting_excerpts():
+    docs = [
+        _doc(
+            "NebulaCloud guarantees 99.95% monthly control-plane availability with a p99 read latency target of 180 ms.",
+            page=1,
+            score=1.0,
+        ),
+        _doc("Hot NVMe storage costs $0.115 per GB month with target IOPS of 120000.", page=2, score=0.22),
+        _doc("Capacity risks include vendor delays and electricity price increases.", page=4, score=0.18),
+    ]
+    answer = format_retrieval_only_answer(
+        "What control-plane availability SLA and p99 read latency target does NebulaCloud guarantee?",
+        docs,
+    )
+    assert "[Page 1]" in answer
+    assert "[Page 2]" not in answer
+    assert "[Page 4]" not in answer
