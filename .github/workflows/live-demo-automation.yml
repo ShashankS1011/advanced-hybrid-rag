@@ -15,9 +15,14 @@ on:
         required: false
         default: false
         type: boolean
+      commit_screenshots:
+        description: "Commit fresh screenshots to the README assets folder"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   live-journey:
@@ -54,6 +59,20 @@ jobs:
             --deployment \
             --model-watch \
             --output automation/live-report.json
+      - name: Commit fresh README screenshots
+        if: inputs.commit_screenshots
+        run: |
+          mkdir -p docs/assets/screenshots
+          cp automation/live-screenshots/*.png docs/assets/screenshots/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/assets/screenshots
+          if git diff --cached --quiet; then
+            echo "Screenshots are already current."
+          else
+            git commit -m "docs: refresh app screenshots"
+            git push
+          fi
       - name: Upload journey evidence
         if: always()
         uses: actions/upload-artifact@v7
