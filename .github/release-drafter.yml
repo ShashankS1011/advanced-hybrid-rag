@@ -21,7 +21,7 @@ categories:
       - "dependencies"
       - "github_actions"
       - "chore"
-change-template: "- $TITLE @$AUTHOR (#$NUMBER)"
+pr-template: "- $PR_TITLE @$PR_AUTHOR (#$PR_NUMBER)"
 change-title-escapes: '\<*_&'
 version-resolver:
   major:
