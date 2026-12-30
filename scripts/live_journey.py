@@ -22,6 +22,18 @@ def _wait_for_text(page, text: str, timeout: int = 120_000) -> None:
     page.get_by_text(text, exact=False).first.wait_for(state="visible", timeout=timeout)
 
 
+def _wake_app(page) -> None:
+    for label in ("Yes, get this app back up", "Wake up", "Get this app back up"):
+        button = page.get_by_role("button", name=re.compile(re.escape(label), re.IGNORECASE))
+        if button.count():
+            try:
+                button.first.click(timeout=5_000)
+                page.wait_for_timeout(5_000)
+                return
+            except Exception:
+                pass
+
+
 def _click_button(page, label: str) -> None:
     page.get_by_role("button", name=re.compile(re.escape(label), re.IGNORECASE)).first.click()
 
@@ -106,7 +118,8 @@ def run(url: str, output_dir: Path, report_path: Path, record_video: bool = Fals
         context = browser.new_context(**context_kwargs)
         page = context.new_page()
         page.goto(url, wait_until="domcontentloaded", timeout=120_000)
-        _wait_for_text(page, "Ask a question in plain words")
+        _wake_app(page)
+        _wait_for_text(page, "Ask a question in plain words", timeout=180_000)
         _wait_for_text(page, "Service promise and speed")
         checks["guided_home"] = True
         screenshots.append(_screenshot(page, output_dir, "01-guided-home.png"))
@@ -161,7 +174,8 @@ def run(url: str, output_dir: Path, report_path: Path, record_video: bool = Fals
         mobile = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
         mobile_page = mobile.new_page()
         mobile_page.goto(url, wait_until="domcontentloaded", timeout=120_000)
-        _wait_for_text(mobile_page, "Ask a question in plain words")
+        _wake_app(mobile_page)
+        _wait_for_text(mobile_page, "Ask a question in plain words", timeout=180_000)
         _wait_for_text(mobile_page, "Service promise and speed")
         screenshots.append(_screenshot(mobile_page, output_dir, "06-mobile-home.png"))
         _click_button(mobile_page, "Service promise and speed")
