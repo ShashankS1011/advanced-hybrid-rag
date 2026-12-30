@@ -3,6 +3,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from langchain_core.documents import Document
+
 from src.ingest import DocumentIngestor
 from src.pipeline import QueryCache, RAGPipeline, decompose_query, verify_answer_citations
 from src.retriever import apply_query_retrieval_settings, compute_adaptive_weights
@@ -772,8 +774,8 @@ def test_chunk_text_whitespace_only_returns_no_chunks():
     chunker = DocumentIngestor(chunk_size=100, chunk_overlap=20)
     for text in ("   ", "\n\n\n", " \t \r\n "):
         assert chunker.chunk_documents([Document(page_content=text)]) == []
-        
-        
+
+
 def test_active_model_name_trims_configured_spaces(monkeypatch):
     from src.config import Settings
 
