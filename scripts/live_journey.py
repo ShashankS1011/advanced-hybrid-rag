@@ -18,8 +18,28 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_URL = "https://shashanks1011-advanced-hybrid-rag-app-sofcpx.streamlit.app/"
 
 
-def _wait_for_text(page, text: str, timeout: int = 120_000) -> None:
-    page.get_by_text(text, exact=False).first.wait_for(state="visible", timeout=timeout)
+FAILURE_SCREENSHOT: Path | None = None
+
+
+def _write_report(report_path: Path, report: dict[str, object]) -> None:
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+
+
+def _wait_for_text(page, text: str, timeout: int = 60_000) -> None:
+    print(f"Waiting up to {timeout // 1000}s for text: {text}", flush=True)
+    try:
+        page.get_by_text(text, exact=False).first.wait_for(state="visible", timeout=timeout)
+    except Exception as exc:
+        print(f"Timed out waiting for text: {text}", flush=True)
+        if FAILURE_SCREENSHOT is not None:
+            try:
+                FAILURE_SCREENSHOT.parent.mkdir(parents=True, exist_ok=True)
+                page.screenshot(path=str(FAILURE_SCREENSHOT), full_page=True)
+                print(f"Saved failure screenshot: {FAILURE_SCREENSHOT}", flush=True)
+            except Exception as screenshot_exc:
+                print(f"Could not save failure screenshot: {screenshot_exc}", flush=True)
+        raise RuntimeError(f"Timed out after {timeout // 1000}s waiting for text: {text}") from exc
 
 
 def _wake_app(page) -> None:
@@ -78,6 +98,14 @@ def _keyboard_accessibility(page) -> dict[str, object]:
 
 
 def run(url: str, output_dir: Path, report_path: Path, record_video: bool = False) -> dict[str, object]:
+    global FAILURE_SCREENSHOT
+    output_dir.mkdir(parents=True, exist_ok=True)
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    FAILURE_SCREENSHOT = output_dir / "00-failure.png"
+    _write_report(report_path, {"url": url, "checks": {}, "screenshots": [], "passed": False, "status": "running"})
+    print(f"Recording live journey for {url}", flush=True)
+    print(f"Screenshots: {output_dir}", flush=True)
+    print(f"Report: {report_path}", flush=True)
     try:
         from playwright.sync_api import sync_playwright
     except ImportError as exc:
@@ -105,9 +133,9 @@ def run(url: str, output_dir: Path, report_path: Path, record_video: bool = Fals
             context_kwargs["record_video_dir"] = str(video_dir)
         context = browser.new_context(**context_kwargs)
         page = context.new_page()
-        page.goto(url, wait_until="domcontentloaded", timeout=120_000)
+        page.goto(url, wait_until="domcontentloaded", timeout=60_000)
         _wake_app(page)
-        _wait_for_text(page, "Ask a question in plain words", timeout=180_000)
+        _wait_for_text(page, "Ask a question in plain words", timeout=90_000)
         _wait_for_text(page, "Service promise and speed")
         checks["guided_home"] = True
         screenshots.append(_screenshot(page, output_dir, "01-guided-home.png"))
@@ -152,9 +180,9 @@ def run(url: str, output_dir: Path, report_path: Path, record_video: bool = Fals
         checks["keyboard_accessibility"] = _keyboard_accessibility(page)
         mobile = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
         mobile_page = mobile.new_page()
-        mobile_page.goto(url, wait_until="domcontentloaded", timeout=120_000)
+        mobile_page.goto(url, wait_until="domcontentloaded", timeout=60_000)
         _wake_app(mobile_page)
-        _wait_for_text(mobile_page, "Ask a question in plain words", timeout=180_000)
+        _wait_for_text(mobile_page, "Ask a question in plain words", timeout=90_000)
         _wait_for_text(mobile_page, "Service promise and speed")
         screenshots.append(_screenshot(mobile_page, output_dir, "06-mobile-home.png"))
         _click_button(mobile_page, "Service promise and speed")
@@ -194,7 +222,15 @@ def main() -> int:
     parser.add_argument("--report", type=Path, default=ROOT / "automation" / "live_journey_report.json")
     parser.add_argument("--record-video", action="store_true")
     args = parser.parse_args()
-    report = run(args.url, args.output_dir, args.report, record_video=args.record_video)
+    try:
+        report = run(args.url, args.output_dir, args.report, record_video=args.record_video)
+    except Exception as exc:
+        failure = args.output_dir / "00-failure.png"
+        report = {"url": args.url, "checks": {}, "screenshots": [str(failure)] if failure.exists() else [], "passed": False, "status": "failed", "error": str(exc)}
+        _write_report(args.report, report)
+        print(f"Live journey failed: {exc}", flush=True)
+        print(f"Failure report: {args.report}", flush=True)
+        return 1
     print(json.dumps(report, indent=2))
     return 0 if report["passed"] else 1
 
