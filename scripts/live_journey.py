@@ -226,7 +226,14 @@ def main() -> int:
         report = run(args.url, args.output_dir, args.report, record_video=args.record_video)
     except Exception as exc:
         failure = args.output_dir / "00-failure.png"
-        report = {"url": args.url, "checks": {}, "screenshots": [str(failure)] if failure.exists() else [], "passed": False, "status": "failed", "error": str(exc)}
+        report = {
+            "url": args.url,
+            "checks": {},
+            "screenshots": [str(failure)] if failure.exists() else [],
+            "passed": False,
+            "status": "failed",
+            "error": str(exc),
+        }
         _write_report(args.report, report)
         print(f"Live journey failed: {exc}", flush=True)
         print(f"Failure report: {args.report}", flush=True)
