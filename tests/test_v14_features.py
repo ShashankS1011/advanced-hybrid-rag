@@ -385,6 +385,78 @@ def test_cli_health_and_ingest_commands(capsys, tmp_path, monkeypatch):
         assert "ingest_cli_1" in ingest_out
 
 
+def test_cli_ingest_chunk_overlap_default_and_override(capsys, tmp_path, monkeypatch):
+    import json
+
+    from src.config import settings
+
+    monkeypatch.setattr(settings, "CHUNK_SIZE", 100)
+    monkeypatch.setattr(settings, "CHUNK_OVERLAP", 30)
+    note = tmp_path / "sample.txt"
+    note.write_text("Chunk overlap CLI test document.", encoding="utf-8")
+
+    fake_pipe = object.__new__(RAGPipeline)
+    fake_pipe.doc_id = "overlap_doc"
+    fake_pipe.metrics = {"document_pages": 1, "chunks_created": 4}
+    seen_kwargs = []
+
+    def _fake_pipeline(*args, **kwargs):
+        seen_kwargs.append(kwargs)
+        return fake_pipe
+
+    monkeypatch.setattr("src.pipeline.RAGPipeline", _fake_pipeline)
+
+    assert cli.main(["ingest", str(note), "--json"]) == 0
+    assert seen_kwargs[-1] == {"chunk_overlap": 50}
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["chunks"] == 4
+    assert payload["chunk_overlap"] == 50
+
+    assert cli.main(["ingest", str(note), "--chunk-overlap", "15"]) == 0
+    assert seen_kwargs[-1] == {"chunk_overlap": 15}
+    text_out = capsys.readouterr().out
+    assert "overlap=15" in text_out
+    assert settings.CHUNK_OVERLAP == 30
+
+    assert cli.main(["ingest", str(note), "--chunk-overlap", "0", "--json"]) == 0
+    assert seen_kwargs[-1] == {"chunk_overlap": 0}
+    assert json.loads(capsys.readouterr().out)["chunk_overlap"] == 0
+    assert settings.CHUNK_OVERLAP == 30
+
+
+def test_cli_ingest_chunk_overlap_validation(capsys, monkeypatch):
+    from src.config import settings
+
+    monkeypatch.setattr(settings, "CHUNK_SIZE", 100)
+    monkeypatch.setattr(settings, "CHUNK_OVERLAP", 30)
+    parser = cli.build_parser()
+
+    assert parser.parse_args(["ingest", "note.txt"]).chunk_overlap == 50
+    assert parser.parse_args(["ingest", "note.txt", "--chunk-overlap", "0"]).chunk_overlap == 0
+    assert parser.parse_args(["ingest", "note.txt", "--chunk-overlap", "99"]).chunk_overlap == 99
+
+    invalid_cases = [
+        ("-1", "chunk overlap must be zero or greater"),
+        ("100", "chunk overlap must be smaller than the configured chunk size (100)"),
+        ("abc", "chunk overlap must be an integer"),
+        ("12.5", "chunk overlap must be an integer"),
+    ]
+    for value, message in invalid_cases:
+        with pytest.raises(SystemExit) as exc_info:
+            parser.parse_args(["ingest", "note.txt", "--chunk-overlap", value])
+        assert exc_info.value.code == 2
+        assert message in capsys.readouterr().err
+
+    monkeypatch.setattr(settings, "CHUNK_SIZE", 40)
+    monkeypatch.setattr(settings, "CHUNK_OVERLAP", 10)
+    monkeypatch.setattr(
+        "src.pipeline.RAGPipeline",
+        lambda *args, **kwargs: pytest.fail("RAGPipeline must not be built for invalid overlap"),
+    )
+    assert cli.main(["ingest", "note.txt"]) == 2
+    assert "--chunk-overlap must be between 0 and 39" in capsys.readouterr().err
+
+
 def test_cli_ui_passes_dark_theme_defaults_outside_clone(tmp_path, monkeypatch):
     captured_cmds = []
     monkeypatch.chdir(tmp_path)

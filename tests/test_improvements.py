@@ -784,3 +784,64 @@ def test_active_model_name_trims_configured_spaces(monkeypatch):
     assert Settings().active_model_name == "llama-3.1 8b"
     monkeypatch.setenv("LLM_MODEL", "   ")
     assert Settings().active_model_name == "groq-model"
+
+
+def test_document_ingestor_custom_chunk_overlap_configures_splitter():
+    text = "".join(f"{i:04d}" for i in range(75))
+    ingestor = DocumentIngestor(chunk_size=100, chunk_overlap=25)
+
+    assert ingestor.chunk_overlap == 25
+    assert ingestor.text_splitter._chunk_size == 100
+    assert ingestor.text_splitter._chunk_overlap == 25
+
+    chunks = ingestor.chunk_documents([Document(page_content=text, metadata={"source_file": "digits.txt", "page": 0})])
+    assert len(chunks) > 1
+    for previous, current in zip(chunks, chunks[1:]):
+        assert previous.page_content[-25:] == current.page_content[:25]
+
+
+def test_rag_pipeline_chunk_overlap_override_and_cache_isolation(tmp_path, monkeypatch):
+    from unittest.mock import patch
+
+    from src.config import settings
+
+    text = "".join(f"{i:04d}" for i in range(75))
+    sample_file = tmp_path / "digits.txt"
+    sample_file.write_text(text, encoding="utf-8")
+
+    monkeypatch.setattr(settings, "CHROMA_DB_DIR", str(tmp_path / "chroma"))
+    monkeypatch.setattr(settings, "CHUNK_SIZE", 120)
+    monkeypatch.setattr(settings, "CHUNK_OVERLAP", 30)
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(settings, "LLM_MODEL", "llama3.2")
+
+    calls = {"load": 0, "chunk": 0}
+    orig_load = DocumentIngestor.load_documents
+    orig_chunk = DocumentIngestor.chunk_documents
+
+    def _spy_load(self, paths):
+        calls["load"] += 1
+        return orig_load(self, paths)
+
+    def _spy_chunk(self, docs):
+        calls["chunk"] += 1
+        return orig_chunk(self, docs)
+
+    monkeypatch.setattr(DocumentIngestor, "load_documents", _spy_load)
+    monkeypatch.setattr(DocumentIngestor, "chunk_documents", _spy_chunk)
+
+    with patch("src.retriever.HybridRetrieverBuilder") as mock_builder_cls:
+        mock_builder_cls.return_value.get_hybrid_reranked_retriever.return_value = MagicMock()
+
+        configured = RAGPipeline(str(sample_file))
+        custom = RAGPipeline(str(sample_file), chunk_overlap=0)
+
+        assert calls == {"load": 2, "chunk": 2}
+        assert configured.chunks[1].page_content != custom.chunks[1].page_content
+        assert configured.chunks[0].page_content[-30:] == configured.chunks[1].page_content[:30]
+        assert [chunk.page_content for chunk in custom.chunks] == [text[0:120], text[120:240], text[240:300]]
+
+        cached = RAGPipeline(str(sample_file), chunk_overlap=0)
+        assert calls == {"load": 2, "chunk": 2}
+        assert [chunk.page_content for chunk in cached.chunks] == [chunk.page_content for chunk in custom.chunks]
+        assert cached.doc_id == custom.doc_id

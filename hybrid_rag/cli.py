@@ -13,6 +13,8 @@ from typing import Sequence
 
 from hybrid_rag import __version__
 
+DEFAULT_INGEST_CHUNK_OVERLAP = 50
+
 
 def _resolve_streamlit_app(explicit_path: str | None = None) -> Path | None:
     if explicit_path:
@@ -92,6 +94,22 @@ def _positive_timeout(value: str) -> float:
     if not math.isfinite(timeout) or timeout <= 0:
         raise argparse.ArgumentTypeError("timeout must be a positive finite number of seconds")
     return timeout
+
+
+def _chunk_overlap(value: str) -> int:
+    try:
+        overlap = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("chunk overlap must be an integer") from exc
+    if overlap < 0:
+        raise argparse.ArgumentTypeError("chunk overlap must be zero or greater")
+    from src.config import settings
+
+    if overlap >= settings.CHUNK_SIZE:
+        raise argparse.ArgumentTypeError(
+            f"chunk overlap must be smaller than the configured chunk size ({settings.CHUNK_SIZE})"
+        )
+    return overlap
 
 
 def _cmd_query(args: argparse.Namespace) -> int:
@@ -331,23 +349,38 @@ def _cmd_config(args: argparse.Namespace) -> int:
 
 
 def _cmd_ingest(args: argparse.Namespace) -> int:
+    from src.config import settings
     from src.pipeline import RAGPipeline, optional_llm_init
+
+    overlap = getattr(args, "chunk_overlap", DEFAULT_INGEST_CHUNK_OVERLAP)
+    if overlap < 0 or overlap >= settings.CHUNK_SIZE:
+        print(
+            f"error: --chunk-overlap must be between 0 and {settings.CHUNK_SIZE - 1} "
+            f"(configured CHUNK_SIZE is {settings.CHUNK_SIZE}).",
+            file=sys.stderr,
+        )
+        return 2
 
     doc_targets = [os.path.abspath(p) for p in args.documents]
     with optional_llm_init():
-        pipeline = RAGPipeline(doc_targets[0] if len(doc_targets) == 1 else doc_targets)
+        pipeline = RAGPipeline(
+            doc_targets[0] if len(doc_targets) == 1 else doc_targets,
+            chunk_overlap=overlap,
+        )
+
     summary = {
         "doc_id": pipeline.doc_id,
         "documents": [os.path.basename(p) for p in doc_targets],
         "pages": pipeline.metrics.get("document_pages", 0),
         "chunks": pipeline.metrics.get("chunks_created", 0),
+        "chunk_overlap": overlap,
     }
     if args.json:
         print(json.dumps(summary, indent=2))
     else:
         print(
             f"Indexed {len(doc_targets)} file(s) -> doc_id={summary['doc_id']} "
-            f"({summary['pages']} pages, {summary['chunks']} chunks)"
+            f"({summary['pages']} pages, {summary['chunks']} chunks, overlap={summary['chunk_overlap']})"
         )
     return 0
 
@@ -418,6 +451,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     ingest_p = sub.add_parser("ingest", help="Pre-index document(s) into ChromaDB, BM25, and chunk caches")
     ingest_p.add_argument("documents", nargs="+", help="One or more supported document paths")
+    ingest_p.add_argument(
+        "--chunk-overlap",
+        type=_chunk_overlap,
+        default=DEFAULT_INGEST_CHUNK_OVERLAP,
+        metavar="N",
+        help=(
+            f"Character overlap between adjacent chunks for this ingestion (default: {DEFAULT_INGEST_CHUNK_OVERLAP}; "
+            "must be non-negative and smaller than CHUNK_SIZE)"
+        ),
+    )
     ingest_p.add_argument("--json", action="store_true", help="Output structured JSON ingestion summary")
     ingest_p.set_defaults(handler=_cmd_ingest)
 
