@@ -26,6 +26,7 @@
 - `hybrid-rag mcp [docs...]` — Run the built-in stdio MCP server (`list_documents`, `query_documents`, `verify_citations`)
 - `hybrid-rag ui` — Start the bundled Streamlit Web UI (`:8501`)
 - `hybrid-rag serve` — Start the FastAPI REST & SSE server (`:8000`)
+- `hybrid-rag ingest <docs...> [--chunk-overlap N] [--json]` - Pre-warm vector, BM25, and chunk caches (default overlap: `50`)
 - `hybrid-rag query <docs...> -q "<question>" [--filter-files ...] [--json]`
 - `hybrid-rag eval --suite public --top-k 4 --output report.json`
 - `hybrid-rag-eval --pdf data/cloud_architecture_handbook.pdf --questions custom_qa.json --output report.json`

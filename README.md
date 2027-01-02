@@ -268,6 +268,12 @@ hybrid-rag ui                  # Launch Streamlit UI (:8501)
 hybrid-rag serve               # Launch FastAPI server (:8000)
 ```
 
+Set a custom splitter overlap for an ingestion with `--chunk-overlap` (default `50`; must be `0 <= N < CHUNK_SIZE`):
+
+```bash
+hybrid-rag ingest data/cloud_architecture_handbook.pdf --chunk-overlap 100 --json
+```
+
 Connect Claude Desktop, Cursor, or Antigravity via stdio MCP:
 ```json
 {
@@ -326,7 +332,7 @@ Exposes the Streamlit UI on port `8501` and FastAPI on port `8000`. Want **alway
 
 ### Choosing Chunk Size and Overlap
 
-The chunker exposes `CHUNK_SIZE` (default `1000` characters) and `CHUNK_OVERLAP` (default `200` characters) in `.env` and `src/config.py` (enforcing `CHUNK_SIZE > 0` and `0 <= CHUNK_OVERLAP < CHUNK_SIZE`).
+The chunker exposes `CHUNK_SIZE` (default `1000` characters) and `CHUNK_OVERLAP` (default `200` characters) in `.env` and `src/config.py` (enforcing `CHUNK_SIZE > 0` and `0 <= CHUNK_OVERLAP < CHUNK_SIZE`). The `hybrid-rag ingest` CLI also accepts `--chunk-overlap N` (default `50` characters) to override the overlap for a single ingestion without changing `.env` or other commands; the supplied value is validated against the configured `CHUNK_SIZE`.
 
 - **Smaller chunks (`500`–`800`):** Sharpen pinpoint matching for exact facts, IDs, and short Q&A, because each embedding vector represents a single focused idea. Too small a value can split a procedure or argument across multiple chunks.
 - **Larger chunks (`1200`–`1800`):** Preserve multi-paragraph reasoning, narrative flow, and surrounding context. Too large a value dilutes embedding similarity and fills `MAX_CONTEXT_CHARS` with less relevant text.

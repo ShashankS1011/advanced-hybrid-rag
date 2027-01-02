@@ -666,7 +666,14 @@ class RAGPipeline:
         except Exception as exc:
             logger.debug("Skipping chunk cache save: %s", exc)
 
-    def __init__(self, document_path: str | Sequence[str], require_llm: bool | None = None):
+    def __init__(
+        self,
+        document_path: str | Sequence[str],
+        require_llm: bool | None = None,
+        *,
+        chunk_size: int | None = None,
+        chunk_overlap: int | None = None,
+    ):
         must_require_llm = (not _OPTIONAL_LLM_INIT.get()) if require_llm is None else require_llm
         if must_require_llm:
             settings.validate_runtime_configuration()
@@ -684,12 +691,17 @@ class RAGPipeline:
         from src.ingest import DocumentIngestor, compute_file_hash
         from src.retriever import HybridRetrieverBuilder
 
+        ingestor = DocumentIngestor(
+            chunk_size=settings.CHUNK_SIZE if chunk_size is None else chunk_size,
+            chunk_overlap=settings.CHUNK_OVERLAP if chunk_overlap is None else chunk_overlap,
+        )
+
         file_hashes = [compute_file_hash(p) for p in safe_paths]
         cache_key = self._compute_chunk_cache_key(
             safe_paths,
             file_hashes,
-            settings.CHUNK_SIZE,
-            settings.CHUNK_OVERLAP,
+            ingestor.chunk_size,
+            ingestor.chunk_overlap,
         )
         cache_path = Path(settings.CHROMA_DB_DIR) / "chunk_cache" / f"{cache_key}.json"
         cached = self._load_cached_chunks(cache_path, cache_key)
@@ -698,7 +710,6 @@ class RAGPipeline:
             self.chunks, doc_pages, resolved_doc_id = cached
             logger.info("Loaded %s cached chunks from %s", len(self.chunks), cache_path.name)
         else:
-            ingestor = DocumentIngestor()
             docs = ingestor.load_documents(safe_paths)
             self.chunks = ingestor.chunk_documents(docs)
             if not self.chunks:
